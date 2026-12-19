@@ -1,0 +1,198 @@
+import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { homedir } from 'node:os';
+import { delimiter, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { getReport, listReports } from './report-store.mjs';
+import { recordId } from '../shared/report-schema.mjs';
+import { analysisApi, readBody } from './analysis-api.mjs';
+import { marketApi } from './market-api.mjs';
+import { assetApi } from './asset-api.mjs';
+
+import { watchlistApi } from './watchlist-api.mjs';
+
+const execute = promisify(execFile);
+const cacheDuration = 50_000;
+const retryDuration = 10_000;
+
+async function readRobinhood(key, script, ...args) {
+  const bridge = fileURLToPath(new URL(script, import.meta.url));
+  const bot = resolve(process.env.ROBINHOOD_BOT_DIR || join(homedir(), 'Documents', 'RobinhoodBot'));
+  const python = process.env.ROBINHOOD_PYTHON || join(bot, '.venv', 'bin', 'python');
+  try {
+    const { stdout } = await execute(python, ['-B', bridge, ...args], {
+      cwd: bot,
+      env: {
+        ...process.env,
+        PYTHONPATH: [bot, process.env.PYTHONPATH].filter(Boolean).join(delimiter),
+        INVESTING_ACCOUNT_KEY: key,
+      },
+      timeout: 45_000,
+      maxBuffer: 1024 * 1024,
+    });
+    return JSON.parse(stdout);
+  } catch (error) {
+    return { error: error.code === 'ENOENT' ? 'setup' : 'unavailable' };
+  }
+}
+
+function resource(getData, field) {
+  let snapshot = null;
+  let inflight = null;
+  let checkedAt = 0;
+
+  async function refresh() {
+    const result = await getData();
+    checkedAt = Date.now();
+    if (result.error) {
+      snapshot = {
+        accounts: (snapshot?.accounts ?? []).map(account => ({ ...account, stale: true })),
+        checkedAt: new Date(checkedAt).toISOString(),
+        error: result.error,
+      };
+    } else {
+      const previous = new Map(snapshot?.accounts.map(account => [account.id, account]));
+      snapshot = {
+        accounts: result.accounts.map(account => ({
+          ...account,
+          [field]: account[field] ?? previous.get(account.id)?.[field] ?? null,
+          updatedAt: account.updatedAt ?? previous.get(account.id)?.updatedAt ?? null,
+          stale: account[field] == null,
+        })),
+        checkedAt: result.checkedAt,
+        error: null,
+      };
+    }
+    return snapshot;
+  }
+
+  return async manual => {
+    const needsRetry = snapshot?.error || snapshot?.accounts.some(account => account.stale);
+    const maxAge = needsRetry ? retryDuration : cacheDuration;
+    if (!inflight && (manual || Date.now() - checkedAt > maxAge || !snapshot)) {
+      inflight = refresh().finally(() => { inflight = null; });
+    }
+    return inflight ?? snapshot;
+  };
+}
+
+export function portfolioApi() {
+  const key = randomBytes(32).toString('hex');
+  let queue = Promise.resolve();
+  function read(script, ...args) {
+    // Serialize Robinhood reads so the resources share a single OAuth refresh at a time.
+    const request = queue.then(() => readRobinhood(key, script, ...args));
+    queue = request.catch(() => {});
+    return request;
+  }
+
+  const routes = new Map([
+    ['/api/portfolio', resource(() => read('./read_portfolio.py'), 'balance')],
+    ['/api/holdings', resource(() => read('./read_holdings.py'), 'positions')],
+    ['/api/activity', resource(() => read('./read_activity.py'), 'orders')],
+    ['/api/unrealized', resource(() => read('./read_unrealized.py'), 'equities')],
+  ]);
+
+  const performance = new Map(['week', 'month', '3month', 'ytd', 'year'].map(span => [
+    span, resource(() => read('./read_performance.py', span), 'performance'),
+  ]));
+
+  const positions = new Map();
+  function positionResource(kind, symbol) {
+    if (!['equity', 'crypto'].includes(kind) || !/^[A-Z0-9][A-Z0-9./_$^-]{0,31}$/.test(symbol ?? '')) return;
+    const id = kind + ':' + symbol;
+    const cached = positions.get(id);
+    positions.delete(id);
+    const getSnapshot = cached ?? resource(() => read('./read_position.py', kind, symbol), 'detail');
+    positions.set(id, getSnapshot);
+    if (positions.size > 48) positions.delete(positions.keys().next().value);
+    return getSnapshot;
+  }
+
+  async function serveReport(path, request, response) {
+    if (request.method !== 'GET') return response.writeHead(405, { Allow: 'GET' }).end();
+    const id = path === '/api/reports' ? null : path.slice('/api/reports/'.length);
+    if (id !== null && !recordId.safeParse(id).success) return response.writeHead(404).end();
+    try {
+      const data = id === null ? await listReports() : await getReport(id);
+      if (data === null) return response.writeHead(404).end();
+      return sendJson(response, data);
+    } catch {
+      return response.writeHead(500, { 'Cache-Control': 'no-store' }).end();
+    }
+  }
+
+  const serveAnalysis = analysisApi(sendJson);
+  const serveMarket = marketApi(sendJson, () => read('./read_market_indexes.py'), readBody);
+  const serveAsset = assetApi(sendJson, symbol => read('./read_asset_research.py', symbol), readBody);
+
+  const serveWatchlist = watchlistApi(sendJson, (...args) => read('./read_watchlists.py', ...args), readBody);
+
+  function attach(server) {
+    server.middlewares.use(async (request, response, next) => {
+      const [path, query] = (request.url ?? '').split('?', 2);
+      const scoped = path === '/api/performance' || path === '/api/position';
+      const isReport = path === '/api/reports' || path.startsWith('/api/reports/');
+      const isAnalysis = path === '/api/analyses' || path.startsWith('/api/analyses/');
+      const isMarket = path.startsWith('/api/market/');
+      const isAsset = path.startsWith('/api/assets/');
+      const isPriceChanges = path === '/api/portfolio-lab/price-changes';
+      const isReplay = path === '/api/portfolio-lab/replay';
+      const isWatchlist = path.startsWith('/api/watchlists/');
+      if (!isReplay && !isPriceChanges && !isWatchlist && !scoped && !isReport && !isAnalysis && !isMarket && !isAsset && !routes.has(path)) return next();
+      const host = request.headers.host ?? '';
+      const origin = request.headers.origin;
+      if (!/^127\.0\.0\.1(?::\d+)?$/.test(host) || (origin && origin !== 'http://' + host)) {
+        response.writeHead(403).end();
+        return;
+      }
+      if (isReport) return serveReport(path, request, response);
+      if (isAnalysis) return serveAnalysis(path, request, response);
+      if (isMarket) return serveMarket(path, request, response);
+      if (isWatchlist) return serveWatchlist(path, query, request, response);
+      if (isAsset) return serveAsset(path, query, request, response);
+      const params = new URLSearchParams(query);
+      if (isPriceChanges || isReplay) {
+        if (request.method !== 'GET') return response.writeHead(405, { Allow: 'GET' }).end();
+        const symbols = [...new Set(params.getAll('symbol'))];
+        if (!symbols.length || symbols.length > (isReplay ? 4 : 75) || symbols.some(symbol => !/^[A-Z0-9][A-Z0-9./_$^-]{0,31}$/.test(symbol))) {
+          return sendJson(response, { error: 'Invalid equity symbols.' }, 400);
+        }
+        const start = params.get('start') ?? '';
+        const end = params.get('end') ?? '';
+        if (isReplay && (!validDay(start) || !validDay(end) || start >= end || Date.parse(end) - Date.parse(start) > 366 * 86400000)) {
+          return sendJson(response, { error: 'Choose a date range of up to one year.' }, 400);
+        }
+        const result = await read('./read_asset_research.py', ...(isReplay ? ['--replay', start, end] : ['--changes']), ...symbols);
+        return sendJson(response, result, result.error ? 502 : 200);
+      }
+      const getSnapshot = path === '/api/position' ? positionResource(params.get('kind'), params.get('symbol'))
+        : path === '/api/performance' ? performance.get(params.get('span') ?? '3month') : routes.get(path);
+      if (!getSnapshot) return response.writeHead(400).end();
+      const manual = request.method === 'POST';
+      if ((!manual && request.method !== 'GET') || (manual && request.headers['x-investing-refresh'] !== '1')) {
+        response.writeHead(405, { Allow: 'GET, POST' }).end();
+        return;
+      }
+      const data = await getSnapshot(manual);
+      sendJson(response, data);
+    });
+  }
+
+  return { name: 'local-portfolio-api', configureServer: attach, configurePreviewServer: attach };
+}
+
+function sendJson(response, data, status = 200) {
+  response.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+  });
+  response.end(JSON.stringify(data));
+}
+
+function validDay(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value))
+    && new Date(value).toISOString().slice(0, 10) === value;
+}
