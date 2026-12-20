@@ -815,3 +815,21 @@ tbody tr:hover { background: var(--surface-hover); }
   .skeleton, .pane-enter { animation: none; }
   .briefing-account, .explorer-tabs button, .navigation a { transition: none; }
 }
+
+.etf-funds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 9px; margin-bottom: 12px; }
+.etf-funds > div { display: grid; gap: 4px; background: var(--surface-muted); border: 1px solid var(--line); border-radius: 9px; padding: 11px; }
+.etf-funds a, .etf-table th a { color: var(--accent); font-size: 13px; }
+.etf-funds a { display: inline-flex; gap: 5px; align-items: center; }
+.etf-funds small, .etf-filter { color: var(--muted); font-size: 12px; }
+.etf-filter { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0 12px; }
+.etf-exposure-bar { display: flex; width: 88px; height: 5px; overflow: hidden; margin-top: 5px; background: var(--surface-muted); border-radius: 4px; }
+.etf-exposure-bar i:first-child { background: var(--chart-1); }
+.etf-exposure-bar i:last-child { background: var(--chart-2); }
+
+.report-detail-actions, .report-library-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.report-detail-actions { flex-shrink: 0; }
+.report-library-feedback { margin: 14px 0 0; font-size: 13px; color: var(--muted); }
+@media (max-width: 650px) {
+  .reports-library .panel-heading { flex-wrap: wrap; gap: 8px; }
+  .report-detail-actions { flex-shrink: 1; }
+}

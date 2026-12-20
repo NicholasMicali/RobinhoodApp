@@ -70,6 +70,19 @@ export async function getReport(id) {
   return record ? reportSchema.parse(record) : null;
 }
 
+export async function deleteReport(id, editedAt) {
+  const current = await getReport(id);
+  if (!current) return 'missing';
+  if (current.editedAt !== editedAt) return 'changed';
+  try {
+    await unlink(pathFor('reports', id));
+    return 'deleted';
+  } catch (error) {
+    if (error.code === 'ENOENT') return 'missing';
+    throw error;
+  }
+}
+
 export async function saveReport(input, id) {
   const draft = reportDraftSchema.parse(input);
   const existing = id ? await getReport(id) : null;

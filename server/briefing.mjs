@@ -1,3 +1,4 @@
+import { comparisonBlocks, previousBriefing } from './briefing-comparison.mjs';
 import { readAssetThesis } from './asset-api.mjs';
 import { listRecords, saveReport, saveSnapshot } from './report-store.mjs';
 import { assetSchema } from '../shared/asset-schema.mjs';
@@ -21,7 +22,7 @@ function holdingValues(accounts) {
       const prior = held.get(id);
       const value = position.marketValue === null || !Number.isFinite(Number(position.marketValue)) || position.marketValue === undefined
         ? null : Number(position.marketValue);
-      held.set(id, { ...asset.data, value: value === null || prior?.value === null ? null : (prior?.value ?? 0) + value });
+      held.set(id, { ...asset.data, quantity: (prior?.quantity ?? 0) + Number(position.quantity), value: value === null || prior?.value === null ? null : (prior?.value ?? 0) + value });
     }
   }
   return [...held.values()];
@@ -56,7 +57,7 @@ function moveRows(history, held) {
   const moves = held.flatMap(asset => {
     const closes = (history[asset.symbol] ?? []).filter(point => dates.includes(point.date));
     if (closes.length !== 2) return [];
-    return [{ ...asset, change: closes[1].value / closes[0].value - 1 }];
+    return [{ ...asset, change: closes[1].value / closes[0].value - 1, impact: asset.quantity * (closes[1].value - closes[0].value) }];
   });
   moves.sort((a, b) => Math.abs(b.change) - Math.abs(a.change) || a.symbol.localeCompare(b.symbol));
   return { dates, moves };
@@ -74,8 +75,8 @@ export async function generateBriefing({ readPortfolio, readHoldings, equityHist
   const now = new Date();
   const day = localDay.format(now);
   const end = marketDay.format(now);
-  const [portfolio, holdings, calendar, watchlists] = await Promise.all([
-    readPortfolio(true), readHoldings(true), earningsCalendar(false), watchlistCoverage(readWatchlists),
+  const [portfolio, holdings, calendar, watchlists, previous] = await Promise.all([
+    readPortfolio(true), readHoldings(true), earningsCalendar(false), watchlistCoverage(readWatchlists), previousBriefing(),
   ]);
   const fresh = holdings.accounts.filter(account => !account.stale && Array.isArray(account.positions));
   if (!fresh.length) return null;
@@ -105,7 +106,8 @@ export async function generateBriefing({ readPortfolio, readHoldings, equityHist
   const total = balances.length && balances.length === portfolio.accounts.length
     && portfolio.accounts.length === holdings.accounts.length
     ? usd(balances.reduce((sum, account) => sum + Number(account.balance.total), 0)) : 'Unavailable';
-  const featured = moves.slice(0, 8);
+  const featured = moves.filter(row => Number.isFinite(row.impact))
+    .sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact) || a.symbol.localeCompare(b.symbol)).slice(0, 8);
   const upcoming = events.slice(0, 12);
   const reviews = checkpoints.slice(0, 12);
   const warnings = [
@@ -125,7 +127,7 @@ export async function generateBriefing({ readPortfolio, readHoldings, equityHist
     ],
   }, {
     type: 'markdown', markdown: `## Biggest price moves\n${featured.length
-      ? `Ranked by absolute price change between ${dates[0]} and ${dates[1]}. Position values are from the fresh holdings snapshot. Prices are split-adjusted daily equity closes and exclude dividends.\n\n${featured.map(asset => `- ${link(asset, 'research')} · **${pct(asset.change)}** · ${asset.value === null ? 'Position value unavailable' : usd(asset.value) + ' held'}`).join('\n')}`
+      ? `Ranked by estimated dollar impact between ${dates[0]} and ${dates[1]}. Position values are from the fresh holdings snapshot. Impact uses current share quantities × the change in split-adjusted closes. It excludes trades, fees and dividends.\n\n${featured.map(asset => `- ${link(asset, 'research')} · **${pct(asset.change)}** · ${usd(asset.impact)} estimated impact · ${asset.value === null ? 'Position value unavailable' : usd(asset.value) + ' held'}`).join('\n')}`
       : 'Comparable daily closes were unavailable for the held equities.'}`,
   }, {
     type: 'markdown', markdown: `## Upcoming earnings\n${upcoming.length
@@ -138,22 +140,40 @@ export async function generateBriefing({ readPortfolio, readHoldings, equityHist
   }];
   if (warnings.length) blocks.push({ type: 'markdown', markdown: '## Data coverage\n' + warnings.map(warning => '- ' + warning).join('\n') });
 
-  const snapshot = await saveSnapshot({
+  const assetMix = [
+    { label: 'Stocks and funds', kind: 'equity' }, { label: 'Crypto', kind: 'crypto' },
+  ].map(({ label, kind }) => ({
+    label, value: held.filter(asset => asset.kind === kind).reduce((sum, asset) => sum + Math.max(0, asset.value ?? 0), 0),
+  })).filter(point => point.value > 0);
+  if (assetMix.length) blocks.push({
+    type: 'chart', variant: 'donut', format: 'usd', title: 'Where the portfolio is invested',
+    description: 'Priced long holdings from fresh accounts. Cash and unpriced positions are excluded.',
+    points: assetMix,
+  });
+  if (featured.length) blocks.splice(2, 0, {
+    type: 'chart', variant: 'bar', format: 'usd', title: 'What moved the portfolio',
+    description: `Estimated impact at current quantities · ${dates[0]} to ${dates[1]}`,
+    points: featured.map(asset => ({ label: asset.symbol, value: Number(asset.impact.toFixed(2)) })),
+  });
+  const snapshotData = {
     portfolio, holdings, dailyCloses: history,
     earnings: { start: calendar.start, end: calendar.end, checkedAt: calendar.checkedAt, events, error: calendar.error },
     thesisCheckpoints: checkpoints.map(({ asset, thesis }) => ({ asset, reviewDate: thesis.reviewDate, checkpoint: checkpointText(thesis.checkpoint), editedAt: thesis.editedAt })),
     watchlistCoverage: { incomplete: watchlists.incomplete },
-  });
+  };
+  const comparison = comparisonBlocks(previous, snapshotData, holdingValues, day);
+  blocks.splice(1, 0, ...comparison.blocks);
+  const snapshot = await saveSnapshot(snapshotData);
   const references = [
-    ...featured, ...upcoming.map(event => ({ kind: 'equity', symbol: event.symbol })), ...reviews.map(row => row.asset),
+    ...featured, ...comparison.assets, ...upcoming.map(event => ({ kind: 'equity', symbol: event.symbol })), ...reviews.map(row => row.asset),
   ];
   const report = await saveReport({
     title: `Portfolio briefing · ${day}`,
-    summary: 'Latest daily price moves, upcoming earnings, and thesis reviews across your portfolio.',
+    summary: 'What changed since the previous briefing, the biggest price impacts, and upcoming portfolio events.',
     tags: ['Briefing', 'Portfolio'],
     assets: [...new Map(references.map(asset => [asset.kind + ':' + asset.symbol, asset])).values()].slice(0, 24),
     sources: [{ title: 'Robinhood agent data', url: 'https://robinhood.com/us/en/support/articles/trading-with-your-agent/' }],
-    snapshotIds: [snapshot.id], blocks,
+    snapshotIds: previous ? [snapshot.id, previous.info.id] : [snapshot.id], blocks,
   });
   const { id, title, summary, editedAt } = report;
   return { id, title, summary, editedAt };

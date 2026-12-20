@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
+import EtfLookthrough from './etf-lookthrough';
 import PortfolioShocks from './portfolio-shocks';
 import PortfolioRisk from './portfolio-risk';
 import { assetHref } from './assets';
@@ -18,6 +19,7 @@ export default function PortfolioLab() {
   const accounts = snapshot?.accounts ?? [];
   const account = accounts.find(row => row.id === scope);
   const all = groupHoldings(accounts).holdings;
+  const scoped = account ? groupHoldings([account]).holdings : all;
   const active = all.find(row => row.id === selected);
   const accountValues = accounts.map(row => {
     const { holdings } = groupHoldings([row]);
@@ -33,7 +35,7 @@ export default function PortfolioLab() {
       accounts={accounts} selected={account?.id} onSelect={setScope} pending={pending} refresh={refresh} />
     <Freshness pending={pending} loading={loading} warning={stale} updatedAt={updatedAt} />
     {stale && <Notice>{snapshot?.error ? connectionErrors[snapshot.error] : 'Some holdings could not be refreshed. Coverage may be partial or include previous values.'}</Notice>}
-    <PortfolioRisk key={account?.id ?? ALL_ACCOUNTS} holdings={account ? groupHoldings([account]).holdings : all} loading={loading} />
+    <PortfolioRisk key={account?.id ?? ALL_ACCOUNTS} holdings={scoped} loading={loading} />
     <section className="report-card lab-panel" aria-labelledby="lab-overlap">
       <div className="lab-heading"><div><h2 id="lab-overlap">Account Overlap</h2>
         <p>{all.filter(row => row.accountCount > 1).length} shared holdings · Cells show weight within each account’s priced longs.</p></div></div>
@@ -68,6 +70,7 @@ export default function PortfolioLab() {
         <ResearchLink holding={active} /></div>}
       <p className="asset-source">Weights exclude cash, shorts, and unpriced positions. A dash in an account column means the asset is absent from the available holdings.</p>
     </section>
+    <EtfLookthrough holdings={scoped} loading={loading} />
     <PortfolioShocks />
   </>;
 }

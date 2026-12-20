@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { LoadingPane } from './loading-pane';
 import { Button } from '@astryxdesign/core/Button';
-import { ArrowLeft, ArrowUpRight, ChevronRight, FileText, Pin, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, ChevronRight, FileText, Pin, RefreshCw, Search, Trash2 } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { z } from 'zod';
@@ -50,19 +53,37 @@ export default function Reports({ id }: { id?: string }) {
 
 function ReportLibrary() {
   const { data, error, loading, refresh } = useReports<ReportItem[]>('/api/reports');
+  const [query, setQuery] = useState('');
+  const [deleted] = useState(() => new URLSearchParams(window.location.search).has('deleted'));
+  useEffect(() => {
+    if (!deleted) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('deleted');
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }, [deleted]);
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = data?.filter(report => {
+    const content = [report.title, report.summary, ...report.tags].join(' ').toLowerCase();
+    return terms.every(term => content.includes(term));
+  });
   return <>
     <header className="page-header">
       <div><h1>Reports</h1><p>Saved portfolio audits and research.</p></div>
       <Button label="Refresh library" icon={<RefreshCw size={15} />} isLoading={loading} onClick={refresh} />
     </header>
     {error && <Notice>{error}</Notice>}
+    {deleted && <p className="report-library-feedback" role="status">Report deleted.</p>}
     <section className="accounts-panel reports-library" aria-labelledby="report-library-heading" aria-busy={loading}>
       <div className="panel-heading">
         <h2 id="report-library-heading">Report library</h2>
-        <span className="report-sort-label">Last edited</span>
+        <div className="report-library-tools">
+          <TextInput label="Search reports" isLabelHidden placeholder="Search reports" value={query} onChange={setQuery}
+            startIcon={<Search size={15} aria-hidden />} hasClear width="min(220px, 100%)" />
+          <span className="report-sort-label">{terms.length && data ? `${matches?.length ?? 0} of ${data.length}` : 'Last edited'}</span>
+        </div>
       </div>
-      {data?.length ? <ul className="report-list">
-        {data.map(report => <li key={report.id}>
+      {matches?.length ? <ul className="report-list">
+        {matches.map(report => <li key={report.id}>
           <a href={`/reports/${report.id}`}>
             <span className="account-icon"><FileText size={17} /></span>
             <div className="report-list-copy">
@@ -73,7 +94,8 @@ function ReportLibrary() {
             <DateStamp value={report.editedAt} /><ChevronRight className="report-row-chevron" size={16} aria-hidden />
           </a>
         </li>)}
-      </ul> : <p className="empty">{loading ? 'Loading reports…' : error ? 'The library is unavailable.'
+      </ul> : loading && !data ? <LoadingPane label="Loading reports…" /> : <p className="empty">{error ? 'The library is unavailable.'
+        : data?.length ? 'No reports match your search.'
         : 'No saved reports yet. Ask Codex in this project to audit your portfolio and save a report.'}</p>}
     </section>
   </>;
@@ -81,18 +103,51 @@ function ReportLibrary() {
 
 function ReportDetail({ id }: { id: string }) {
   const { data: report, error, loading, refresh } = useReports<Report>(`/api/reports/${encodeURIComponent(id)}`);
+  const [confirm, setConfirm] = useState(false);
+  const deleting = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  async function remove() {
+    if (!report || deleting.current) return;
+    deleting.current = true;
+    setPending(true);
+    setDeleteError('');
+    try {
+      const response = await fetch('/api/reports/' + encodeURIComponent(report.id), {
+        method: 'DELETE', headers: { 'X-Investing-Analysis': '1', 'If-Match': '"' + report.editedAt + '"' },
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw Error(result?.error ?? 'The report could not be deleted.');
+      }
+      window.location.replace('/reports?deleted=1');
+    } catch (error) {
+      setConfirm(false);
+      setDeleteError(error instanceof Error ? error.message : 'The report could not be deleted.');
+      deleting.current = false;
+      setPending(false);
+    }
+  }
   useEffect(() => {
     if (report) document.title = `${report.title} · Investing`;
   }, [report]);
   return <>
     <a className="position-back" href="/reports"><ArrowLeft size={16} /> Reports</a>
     {error && <Notice>{error}</Notice>}
-    {loading && !report && <p role="status">Loading report…</p>}
+    {deleteError && <Notice>{deleteError}</Notice>}
+    {loading && !report && <LoadingPane label="Loading report…" kind="page" />}
     {report && <>
       <header className="page-header report-header">
         <div><h1>{report.title}</h1>{report.summary && <p>{report.summary}</p>}</div>
-        <Button label="Reload report" icon={<RefreshCw size={15} />} isLoading={loading} onClick={refresh} />
+        <div className="report-detail-actions">
+          <Button label="Reload report" icon={<RefreshCw size={15} />} isLoading={loading} isDisabled={pending} onClick={refresh} />
+          <Button label="Delete report" icon={<Trash2 size={15} />} isDisabled={loading || pending}
+            onClick={() => { setDeleteError(''); setConfirm(true); }} />
+        </div>
       </header>
+      <AlertDialog isOpen={confirm} onOpenChange={open => { if (!deleting.current) setConfirm(open); }}
+        title="Delete this report?" actionLabel="Delete report" onAction={() => void remove()} isActionLoading={pending}
+        description={`“${report.title}” will be permanently removed from Reports. ${report.pinnedAt ? 'This report is pinned. ' : ''}Saved data snapshots are kept for reuse.`} />
       <div className="report-meta">{report.pinnedAt && <span className="report-pin"><Pin size={12} aria-hidden />Pinned</span>}<span>Edited <DateStamp value={report.editedAt} /></span><Tags tags={report.tags} /></div>
       {report.snapshots.length > 0 && <aside className="report-snapshots" aria-label="Data snapshots">
         {report.snapshots.map(snapshot => <div key={snapshot.id}><strong>Data captured</strong> <DateStamp value={snapshot.capturedAt} /> <span>· {snapshot.datasets.join(', ')}</span></div>)}

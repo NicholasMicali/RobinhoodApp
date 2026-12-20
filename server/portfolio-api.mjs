@@ -4,7 +4,8 @@ import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { getReport, listReports } from './report-store.mjs';
+import { deleteReport, getReport, listReports } from './report-store.mjs';
+import { pilotFunds } from '../shared/etf-pilot.mjs';
 import { recordId } from '../shared/report-schema.mjs';
 import { analysisApi, readBody } from './analysis-api.mjs';
 import { macroApi } from './macro-api.mjs';
@@ -116,10 +117,22 @@ export function portfolioApi({ fredApiKey } = {}) {
   }
 
   async function serveReport(path, request, response) {
-    if (request.method !== 'GET') return response.writeHead(405, { Allow: 'GET' }).end();
     const id = path === '/api/reports' ? null : path.slice('/api/reports/'.length);
     if (id !== null && !recordId.safeParse(id).success) return response.writeHead(404).end();
     try {
+      if (request.method === 'DELETE' && id !== null) {
+        if (request.headers['x-investing-analysis'] !== '1') {
+          return sendJson(response, { error: 'Expected a local report request.' }, 403);
+        }
+        const revision = request.headers['if-match'];
+        if (typeof revision !== 'string' || !/^"[^"]+"$/.test(revision)) {
+          return sendJson(response, { error: 'Reload this report before deleting it.' }, 428);
+        }
+        const result = await deleteReport(id, revision.slice(1, -1));
+        if (result === 'changed') return sendJson(response, { error: 'This report changed. Reload it before deleting.' }, 409);
+        return response.writeHead(204, { 'Cache-Control': 'no-store' }).end();
+      }
+      if (request.method !== 'GET') return response.writeHead(405, { Allow: id === null ? 'GET' : 'GET, DELETE' }).end();
       const data = id === null ? await listReports() : await getReport(id);
       if (data === null) return response.writeHead(404).end();
       return sendJson(response, data);
@@ -190,6 +203,32 @@ export function portfolioApi({ fredApiKey } = {}) {
     }
   }
 
+  const issuerCache = new Map();
+  async function serveEtf(query, request, response) {
+    if (request.method !== 'GET') return response.writeHead(405, { Allow: 'GET' }).end();
+    const symbols = [...new Set(new URLSearchParams(query).getAll('symbol'))];
+    if (!symbols.length || symbols.some(symbol => !Object.hasOwn(pilotFunds, symbol))) {
+      return sendJson(response, { error: 'Choose a supported ETF.' }, 400);
+    }
+    const entries = await Promise.all(symbols.map(async symbol => {
+      let entry = issuerCache.get(symbol);
+      if (!entry) {
+        entry = { data: null, pending: null, expires: 0, stale: false };
+        issuerCache.set(symbol, entry);
+      }
+      if (!entry.pending && Date.now() >= entry.expires) {
+        entry.pending = readRobinhood(key, './read_etf_holdings.py', symbol).then(result => {
+          entry.stale = Boolean(result.error);
+          if (!entry.stale) entry.data = result;
+          entry.expires = Date.now() + (entry.stale ? 2 * 60_000 : 6 * 60 * 60_000);
+        }).finally(() => { entry.pending = null; });
+      }
+      await entry.pending;
+      return [symbol, { data: entry.data, stale: entry.stale }];
+    }));
+    return sendJson(response, Object.fromEntries(entries));
+  }
+
   function attach(server) {
     server.middlewares.use(async (request, response, next) => {
       const [path, query] = (request.url ?? '').split('?', 2);
@@ -203,9 +242,10 @@ export function portfolioApi({ fredApiKey } = {}) {
       const isPriceChanges = path === '/api/portfolio-lab/price-changes';
       const isHistory = path === '/api/assets/daily-history';
       const isReplay = path === '/api/portfolio-lab/replay';
+      const isEtf = path === '/api/portfolio-lab/etf-holdings';
       const isShock = path === '/api/portfolio-lab/shocks' || path === '/api/portfolio-lab/shocks/publish';
       const isWatchlist = path.startsWith('/api/watchlists/');
-      if (!isShock && !isReplay && !isPriceChanges && !isWatchlist && !scoped && !isReport && !isAnalysis && !isMarket && !isAsset && !routes.has(path)) return next();
+      if (!isEtf && !isShock && !isReplay && !isPriceChanges && !isWatchlist && !scoped && !isReport && !isAnalysis && !isMarket && !isAsset && !routes.has(path)) return next();
       const host = request.headers.host ?? '';
       const origin = request.headers.origin;
       if (!/^127\.0\.0\.1(?::\d+)?$/.test(host) || (origin && origin !== 'http://' + host)) {
@@ -223,6 +263,7 @@ export function portfolioApi({ fredApiKey } = {}) {
       }
       if (path === '/api/market/macro') return serveMacro(request, response);
       if (isMarket) return serveMarket(path, request, response);
+      if (isEtf) return serveEtf(query, request, response);
       if (isShock) return serveShock(path, request, response);
       if (isWatchlist) return serveWatchlist(path, query, request, response);
       if (path === '/api/assets/types') return serveEquityTypes(query, request, response);
