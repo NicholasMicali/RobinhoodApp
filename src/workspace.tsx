@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { AppSelector } from './app-selector';
-import { BriefcaseBusiness, ChartNoAxesCombined, ChartNoAxesColumnIncreasing, FileText, List, CircleAlert, Clock3, Landmark, Layers3, LayoutGrid, RefreshCw, ShieldCheck, ListChecks } from 'lucide-react';
+import { BriefcaseBusiness, ChartNoAxesCombined, Globe2, FileText, CircleAlert, Clock3, Landmark, Layers3, LayoutGrid, RefreshCw, ShieldCheck } from 'lucide-react';
 import { accountLabel, typeLabel, type AccountIdentity, updatedLabel } from './portfolio';
 
 export const ALL_ACCOUNTS = 'all';
@@ -14,9 +14,8 @@ export const connectionErrors = {
 const navigation = [
   { href: '/', label: 'Overview', Icon: LayoutGrid },
   { href: '/holdings', label: 'Holdings', Icon: BriefcaseBusiness },
-  { href: '/watchlists', label: 'Watchlists', Icon: ListChecks },
-  { href: '/activity', label: 'Activity', Icon: List },
-  { href: '/performance', label: 'Performance', Icon: ChartNoAxesColumnIncreasing },
+  { href: '/accounts', label: 'Accounts', Icon: Landmark },
+  { href: '/market', label: 'Market', Icon: Globe2 },
   { href: '/analysis', label: 'Analysis', Icon: ChartNoAxesCombined },
   { href: '/reports', label: 'Reports', Icon: FileText },
 ];

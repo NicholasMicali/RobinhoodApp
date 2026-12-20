@@ -1,34 +1,63 @@
+import { useEffect, useState } from 'react';
+import { LoadingPane } from './loading-pane';
 import { Pie, PieChart, ResponsiveContainer } from 'recharts';
 import { ChartPie } from 'lucide-react';
 import { type Holding, formatPercent } from './holding-data';
 import { formatMoney } from './portfolio';
 
-const maximumSlices = 5;
+const categories = [
+  { id: 'listed', name: 'Stocks & other listed equities', fill: 'var(--chart-1)' },
+  { id: 'etf', name: 'ETFs', fill: 'var(--chart-2)' },
+  { id: 'crypto', name: 'Crypto', fill: 'var(--chart-4)' },
+  { id: 'unknown', name: 'Unclassified equities', fill: 'var(--chart-6)' },
+] as const;
+type EquityTypes = Record<string, 'listed' | 'etf'>;
 
-export function Allocation({ holdings, total, placeholder }: {
-  holdings: Holding[]; total: number; placeholder?: string;
+export function Allocation({ holdings, total, loading }: {
+  holdings: Holding[]; total: number; loading: boolean;
 }) {
-  const ranked = holdings.filter(row => row.weight !== null)
-    .sort((a, b) => b.marketValue! - a.marketValue! || a.id.localeCompare(b.id));
-  const slices = ranked.slice(0, maximumSlices).map(row => ({
-    id: row.id, name: row.symbol, value: row.marketValue!,
-  }));
-  const remaining = ranked.slice(maximumSlices);
-  if (remaining.length) {
-    slices.push({ id: 'other', name: `Other (${remaining.length})`, value: remaining.reduce((sum, row) => sum + row.marketValue!, 0) });
+  const key = [...new Set(holdings.filter(row => row.kind === 'equity').map(row => row.symbol))].sort().join(',');
+  const [result, setResult] = useState<{ key: string; types: EquityTypes; partial: boolean }>();
+  useEffect(() => {
+    if (!key) return;
+    const controller = new AbortController();
+    const symbols = key.split(',');
+    const batches = Array.from({ length: Math.ceil(symbols.length / 100) }, (_, index) => symbols.slice(index * 100, (index + 1) * 100));
+    void Promise.allSettled(batches.map(async batch => {
+      const query = new URLSearchParams(batch.map(symbol => ['symbol', symbol]));
+      const response = await fetch('/api/assets/types?' + query, { signal: controller.signal });
+      if (!response.ok) throw Error('Listing types unavailable');
+      return await response.json() as { types: EquityTypes; partial: boolean };
+    })).then(results => {
+      if (controller.signal.aborted) return;
+      const feeds = results.flatMap(entry => entry.status === 'fulfilled' ? [entry.value] : []);
+      setResult({ key, types: Object.assign({}, ...feeds.map(feed => feed.types)),
+        partial: feeds.length !== results.length || feeds.some(feed => feed.partial) });
+    });
+    return () => controller.abort();
+  }, [key]);
+
+  const data = result?.key === key ? result : undefined;
+  const busy = loading || Boolean(key && !data);
+  const totals = new Map<string, number>();
+  for (const row of holdings) {
+    if (row.weight === null || row.marketValue === null) continue;
+    const category = row.kind === 'crypto' ? 'crypto' : data?.types[row.symbol] ?? 'unknown';
+    totals.set(category, (totals.get(category) ?? 0) + row.marketValue);
   }
-  const chartData = slices.map((slice, index) => ({
-    ...slice, fill: `var(--allocation-${index + 1})`,
-  }));
+  const chartData = categories.flatMap(category => {
+    const value = totals.get(category.id);
+    return value ? [{ ...category, value }] : [];
+  });
 
   return (
     <section className="allocation-panel" aria-labelledby="allocation-title">
       <div className="allocation-heading">
-        <h2 id="allocation-title">Holdings allocation</h2>
+        <h2 id="allocation-title">Asset mix</h2>
         <p>Share of priced long positions</p>
       </div>
-      {placeholder || !chartData.length ? (
-        <div className="allocation-empty"><ChartPie size={23} />{placeholder ?? 'No priced long positions in this view.'}</div>
+      {busy ? <LoadingPane label="Loading asset mix…" kind="chart" /> : !chartData.length ? (
+        <div className="allocation-empty"><ChartPie size={23} />No priced long positions in this view.</div>
       ) : (
         <div className="allocation-content">
           <div className="allocation-visual">
@@ -45,7 +74,7 @@ export function Allocation({ holdings, total, placeholder }: {
               <strong>{formatMoney(total)}</strong>
             </div>
           </div>
-          <ul className="allocation-legend" aria-label="Allocation by holding">
+          <ul className="allocation-legend" aria-label="Allocation by asset type">
             {chartData.map(slice => (
               <li key={slice.id}>
                 <span className="slice-key" style={{ backgroundColor: slice.fill }} />
@@ -56,6 +85,7 @@ export function Allocation({ holdings, total, placeholder }: {
           </ul>
         </div>
       )}
+      {data?.partial && <p className="asset-source">Some listing types could not be refreshed.</p>}
     </section>
   );
 }

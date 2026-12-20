@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { ArrowLeft, ArrowUpRight, RefreshCw } from 'lucide-react';
 import { assetHref, type Asset } from './assets';
+import CompanyNews from './company-news';
 import { DailyPriceChart } from './daily-history';
 import Position from './position';
 import { formatMoney } from './portfolio';
@@ -124,6 +125,7 @@ function ResearchView({ asset, params }: { asset: Asset; params: string }) {
         </section>
       </div>
       {data?.checkedAt && <p className="asset-source">Company data from Robinhood · Checked {dateTime.format(new Date(data.checkedAt))}</p>}
+      <CompanyNews key={asset.symbol} symbol={asset.symbol} />
     </>}
     {local.error && <Notice>{local.error}</Notice>}
     <div className="asset-research-grid">

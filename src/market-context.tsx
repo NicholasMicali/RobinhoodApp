@@ -4,6 +4,8 @@ import { ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, Clipboard, Plus, Refres
 import { Line, LineChart, ResponsiveContainer, Tooltip, YAxis } from 'recharts';
 import type { z } from 'zod';
 import { formatMarketChange, formatMarketValue, marketSources, metricCatalog, recentPoints, type marketBoardSchema } from '../shared/market-schema.mjs';
+import { TradingViewFrame } from './tradingview-frame';
+import TradingViewHeatmap from './tradingview-heatmap';
 import MarketReplay from './market-replay';
 import { groupHoldings, type HoldingsAccount } from './holding-data';
 import { accountLabel, useAccountSnapshot } from './portfolio';
@@ -27,7 +29,7 @@ async function marketRequest<T>(path: string, options?: RequestInit): Promise<T>
 }
 
 export default function MarketContext() {
-  const holdings = useAccountSnapshot<HoldingsAccount>('/api/holdings');
+  const holdings = useAccountSnapshot<HoldingsAccount>('/api/holdings', false);
   const [replayScope, setReplayScope] = useState(ALL_ACCOUNTS);
   const [replayRevision, setReplayRevision] = useState(0);
   const accounts = holdings.snapshot?.accounts ?? [];
@@ -126,10 +128,22 @@ export default function MarketContext() {
 
   return <>
     <header className="page-header">
-      <div><h1>Market Context</h1><p>A board for rates, volatility, and indexes you follow.</p></div>
-      <Button label="Refresh data" icon={<RefreshCw size={16} />} isLoading={pending === 'refresh'} isDisabled={Boolean(pending && pending !== 'refresh')} onClick={() => void action('refresh')} />
+      <div><h1>Market</h1><p>Broad-market headlines, sector moves, rates, and indexes.</p></div>
+      <Button label="Refresh market board" icon={<RefreshCw size={16} />} isLoading={pending === 'refresh'} isDisabled={Boolean(pending && pending !== 'refresh')} onClick={() => void action('refresh')} />
     </header>
-    <div className="holdings-view-links"><a href="#market-replay">Market Replay</a></div>
+    <div className="holdings-view-links"><a href="#market-heatmap">Heatmap</a><a href="#market-news">News</a><a href="#market-board">Market board</a><a href="#market-replay">Replay</a></div>
+    <div className="market-widget-grid">
+      <TradingViewHeatmap />
+      <section className="report-card tradingview-panel" id="market-news" aria-labelledby="market-news-heading">
+        <div className="lab-heading"><div><h2 id="market-news-heading">Market news</h2><p>Top stories across markets from TradingView.</p></div></div>
+        <TradingViewFrame kind="news" title="Market headlines by TradingView" settings={{
+          feedMode: 'all_symbols', displayMode: 'regular', colorTheme: 'light', locale: 'en', width: '100%', height: '100%',
+        }} />
+        <a className="asset-source" href="https://www.tradingview.com/news/" target="_blank" rel="noreferrer">
+          More market news <ArrowUpRight size={13} aria-hidden /></a>
+      </section>
+    </div>
+    <h2 className="market-board-heading" id="market-board">Market board</h2>
     {boardError && <Notice>{boardError}</Notice>}
     {error && <Notice>{error}</Notice>}
     {stale && <Notice>Some sources are unavailable. Cards with a previous reading show their saved observation date.</Notice>}

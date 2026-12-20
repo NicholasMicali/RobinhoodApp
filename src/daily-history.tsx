@@ -1,3 +1,4 @@
+import { LoadingPane } from './loading-pane';
 import { useEffect, useState } from 'react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { AppSelector } from './app-selector';
@@ -77,6 +78,7 @@ export function DailyPriceChart({ symbol }: { symbol: string }) {
           <Line dataKey="value" stroke="var(--chart-1)" strokeWidth={2} dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
-    </div> : <p role="status">{!history ? 'Loading historical prices…' : history.failed ? 'Price history could not be loaded.' : 'Too few closing prices in this range.'}</p>}
+    </div> : !history ? <LoadingPane label="Loading historical prices…" rows={5} />
+      : <p role="status">{history.failed ? 'Price history could not be loaded.' : 'Too few closing prices in this range.'}</p>}
   </section>;
 }

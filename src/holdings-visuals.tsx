@@ -1,3 +1,4 @@
+import { LoadingPane } from './loading-pane';
 import { useEffect, useState } from 'react';
 import { ResponsiveContainer, Treemap, type TreemapNode } from 'recharts';
 import { AppSelector } from './app-selector';
@@ -102,7 +103,7 @@ export default function HoldingsVisuals({ holdings, pricedLongValue, scope, revi
         </div>
         <p className="asset-source">{query && !history ? 'Loading price changes…' : history?.failed ? 'Some historical prices could not be loaded. ' : ''}
           Tile area shows position value. Color shows split-adjusted equity close change, excluding dividends. Crypto tiles show size.</p>
-      </> : <p>{loading ? 'Loading holdings…' : 'No priced long positions in this view.'}</p>}
+      </> : loading ? <LoadingPane label="Loading holdings map…" rows={6} /> : <p>No priced long positions in this view.</p>}
     </section>;
 }
 
@@ -122,7 +123,7 @@ function SectorBreakdown({ holdings, total, sectors, loading, selected, onSelect
   return <section className="report-card lab-panel" aria-labelledby="lab-sectors">
     <div className="lab-heading"><div><h2 id="lab-sectors">Sector exposure</h2>
       <p>Share of priced long positions in the selected account scope.</p></div></div>
-    {loading ? <p role="status">Loading sector classifications…</p> : rows.length > 0 ? <ul className="lab-sector-list">
+    {loading ? <LoadingPane label="Loading sector classifications…" rows={4} /> : rows.length > 0 ? <ul className="lab-sector-list">
       {rows.map(([sector, row]) => <li key={sector}>
         <div><strong>{sector}</strong><span>{formatMoney(row.value)} · {formatPercent(row.value / total)}</span></div>
         <div className="lab-sector-track" aria-hidden="true"><i style={{ width: formatPercent(row.value / total) }} /></div>

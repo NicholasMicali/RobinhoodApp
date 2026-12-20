@@ -1,3 +1,4 @@
+import { LoadingPane } from './loading-pane';
 import { useEffect, useState } from 'react';
 import { AssetLookup } from './asset-lookup';
 import { Button } from '@astryxdesign/core/Button';
@@ -66,7 +67,7 @@ export function Overview() {
               active={selected?.id === account.id} onSelect={() => select(account.id)} />)}
           </div>
         ) : (
-          <p className="empty">{loading ? 'Loading your accounts…' : message ? 'Account data is unavailable.' : 'Robinhood returned no accounts.'}</p>
+          loading ? <LoadingPane label="Loading your accounts…" rows={3} /> : <p className="empty">{message ? 'Account data is unavailable.' : 'Robinhood returned no accounts.'}</p>
         )}
       </section>
       <LatestReport />

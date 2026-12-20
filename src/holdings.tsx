@@ -1,6 +1,8 @@
+import { LoadingPane } from './loading-pane';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Bitcoin, Building2, ChevronRight, LayoutGrid, List, ChartBar, X, ArrowUpRight } from 'lucide-react';
 import { PriceSparkline, useDailyHistory } from './daily-history';
+import { Allocation } from './allocation';
 import HoldingsVisuals from './holdings-visuals';
 import { assetHref } from './assets';
 import { AssetLookup } from './asset-lookup';
@@ -74,6 +76,7 @@ export default function Holdings() {
       <Freshness pending={pending} loading={loading} warning={stale || Boolean(snapshot?.error)} updatedAt={lastUpdated} />
       {sourceNotice && <Notice>{sourceNotice}</Notice>}
       {missingQuotes && !sourceNotice && <Notice>Some quotes are unavailable. Allocation uses positions with a price.</Notice>}
+      <Allocation holdings={holdings} total={pricedLongValue} loading={loading} />
       <div className="explorer-toolbar">
         <div className="explorer-tabs" role="group" aria-label="Holdings view">
           {([{ id: 'table', label: 'Table', Icon: List }, { id: 'map', label: 'Map', Icon: LayoutGrid },
@@ -83,7 +86,7 @@ export default function Holdings() {
         <span>{accountDataAvailable ? `${holdings.length} holdings` : scope} · {formatMoney(accountDataAvailable || pricedLongValue > 0 ? pricedLongValue : null)} in priced longs</span>
       </div>
       <div className={`explorer-layout${detail ? ' explorer-with-detail' : ''}`}>
-      <div className="explorer-view">{view === 'table' ?
+      <div className="explorer-view pane-enter" key={view}>{view === 'table' ?
       <section className="accounts-panel holdings-panel" aria-labelledby="positions-heading">
         <div className="panel-heading">
           <div>
@@ -136,7 +139,7 @@ export default function Holdings() {
             </table>
           </div>
         ) : (
-          <p className="empty">{loading ? 'Loading positions…' : accountDataAvailable ? 'No open positions in this view.' : 'Holdings data is unavailable.'}</p>
+          loading ? <LoadingPane label="Loading positions…" /> : <p className="empty">{accountDataAvailable ? 'No open positions in this view.' : 'Holdings data is unavailable.'}</p>
         )}
       </section>
       : <HoldingsVisuals holdings={holdings} pricedLongValue={pricedLongValue} scope={scope} revision={revision}

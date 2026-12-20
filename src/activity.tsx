@@ -1,3 +1,4 @@
+import { LoadingPane } from './loading-pane';
 import { useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { AppSelector } from './app-selector';
@@ -123,7 +124,7 @@ export default function Activity() {
             </div>
           </>
         ) : (
-          <p className="empty">{loading ? 'Loading activity…' : available ? 'No orders match this view.' : 'Order history is unavailable.'}</p>
+          loading ? <LoadingPane label="Loading activity…" /> : <p className="empty">{available ? 'No orders match this view.' : 'Order history is unavailable.'}</p>
         )}
       </section>
     </>

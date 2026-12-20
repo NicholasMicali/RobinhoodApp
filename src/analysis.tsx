@@ -7,7 +7,6 @@ import type { analysisSchema } from '../shared/analysis-schema.mjs';
 import { Projection } from './projection';
 import { Valuation } from './valuation';
 import { Notice } from './workspace';
-import MarketContext from './market-context';
 
 const EarningsCalendar = lazy(() => import('./earnings-calendar'));
 const PortfolioLab = lazy(() => import('./portfolio-lab'));
@@ -48,17 +47,15 @@ function useAnalysis<T>(path: string) {
 }
 
 export default function Analysis({ route }: { route?: string }) {
-  const markets = route === undefined || route === 'market';
-  const lab = route === 'portfolio-lab';
+  const lab = route === undefined || route === 'portfolio-lab';
   const earnings = route === 'earnings';
   return <>
     <nav className="analysis-tabs" aria-label="Analysis sections">
-      <a href="/analysis" aria-current={markets ? 'page' : undefined}>Market Context</a>
       <a href="/analysis/portfolio-lab" aria-current={lab ? 'page' : undefined}>Portfolio Lab</a>
       <a href="/analysis/earnings" aria-current={earnings ? 'page' : undefined}>Earnings</a>
-      <a href="/analysis/models" aria-current={markets || lab || earnings ? undefined : 'page'}>Models</a>
+      <a href="/analysis/models" aria-current={lab || earnings ? undefined : 'page'}>Models</a>
     </nav>
-    {markets ? <MarketContext /> : lab ? <PortfolioLab /> : earnings ? <EarningsCalendar /> : route === 'models' ? <Dashboard /> : <OpenScenario route={route} />}
+    {lab ? <PortfolioLab /> : earnings ? <EarningsCalendar /> : route === 'models' ? <Dashboard /> : <OpenScenario route={route} />}
   </>;
 }
 

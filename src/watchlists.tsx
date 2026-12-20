@@ -1,3 +1,4 @@
+import { LoadingPane } from './loading-pane';
 import { useEffect, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { ArrowUpRight, ListChecks, Plus, RefreshCw } from 'lucide-react';
@@ -60,7 +61,7 @@ function RobinhoodLists() {
       <Button label="Refresh lists" icon={<RefreshCw size={15} />} onClick={() => setRevision(value => value + 1)} />
     </div>
     {error && <Notice>{error}</Notice>}
-    {!data && !error && <p role="status">Loading Robinhood lists…</p>}
+    {!data && !error && <LoadingPane label="Loading Robinhood lists…" rows={4} />}
     {data?.lists.length === 0 && <p>No Robinhood watchlists found.</p>}
     {active && <>
       <AppSelector label="Robinhood list" value={active.id} icon={<ListChecks size={16} />} width="min(300px, 100%)"
@@ -70,7 +71,7 @@ function RobinhoodLists() {
       {items.error && <Notice>{items.error} Select another list or refresh to try again.</Notice>}
       {active.count === 0 ? <p>This list is empty.</p> : items.data
         ? <Tickers items={items.data.items} />
-        : !items.error && <p role="status">Loading list items…</p>}
+        : !items.error && <LoadingPane label="Loading list items…" rows={4} />}
     </>}
   </section>;
 }
@@ -117,7 +118,7 @@ function LocalLists() {
       </div>
       <Tickers items={active.symbols.map(symbol => ({ id: symbol, symbol, kind: 'equity' }))} />
     </> : data ? <p>Create a list to start tracking tickers.</p>
-      : !error && <p role="status">Loading your lists…</p>}
+      : !error && <LoadingPane label="Loading your lists…" rows={4} />}
   </section>;
 }
 

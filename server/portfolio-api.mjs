@@ -7,7 +7,10 @@ import { promisify } from 'node:util';
 import { getReport, listReports } from './report-store.mjs';
 import { recordId } from '../shared/report-schema.mjs';
 import { analysisApi, readBody } from './analysis-api.mjs';
+import { macroApi } from './macro-api.mjs';
 import { marketApi } from './market-api.mjs';
+import { equityTypesApi } from './equity-types.mjs';
+import { assetNewsApi } from './asset-news-api.mjs';
 import { assetApi } from './asset-api.mjs';
 
 import { generateBriefing } from './briefing.mjs';
@@ -79,7 +82,7 @@ function resource(getData, field) {
   };
 }
 
-export function portfolioApi() {
+export function portfolioApi({ fredApiKey } = {}) {
   const key = randomBytes(32).toString('hex');
   let queue = Promise.resolve();
   function read(script, ...args) {
@@ -126,7 +129,10 @@ export function portfolioApi() {
   }
 
   const serveAnalysis = analysisApi(sendJson);
+  const serveMacro = macroApi(sendJson, fredApiKey?.trim());
   const serveMarket = marketApi(sendJson, () => read('./read_market_indexes.py'), readBody);
+  const serveEquityTypes = equityTypesApi(sendJson);
+  const serveAssetNews = assetNewsApi(sendJson);
   const serveAsset = assetApi(sendJson, symbol => read('./read_asset_research.py', symbol), readBody);
 
   const serveWatchlist = watchlistApi(sendJson, (...args) => read('./read_watchlists.py', ...args), readBody);
@@ -215,9 +221,12 @@ export function portfolioApi() {
         const result = await earningsCalendar(refresh);
         return sendJson(response, result, result.error ? 502 : 200);
       }
+      if (path === '/api/market/macro') return serveMacro(request, response);
       if (isMarket) return serveMarket(path, request, response);
       if (isShock) return serveShock(path, request, response);
       if (isWatchlist) return serveWatchlist(path, query, request, response);
+      if (path === '/api/assets/types') return serveEquityTypes(query, request, response);
+      if (path === '/api/assets/news') return serveAssetNews(query, request, response);
       if (isAsset && !isHistory) return serveAsset(path, query, request, response);
       const params = new URLSearchParams(query);
       if (isPriceChanges || isReplay || isHistory) {

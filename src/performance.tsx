@@ -1,3 +1,4 @@
+import { LoadingPane } from './loading-pane';
 import { useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { AppSelector } from './app-selector';
@@ -143,7 +144,7 @@ function RealizedReport({ span, onSpan, selection, select }: {
               </div>}
             </div>
           </>
-        ) : <p className="empty">{loading ? 'Loading realized trades…' : tradesComplete ? 'No realized trades in this period.' : 'Trade history is unavailable.'}</p>}
+        ) : loading ? <LoadingPane label="Loading realized trades…" /> : <p className="empty">{tradesComplete ? 'No realized trades in this period.' : 'Trade history is unavailable.'}</p>}
       </section>
     </>
   );

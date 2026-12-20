@@ -1,3 +1,4 @@
+import { LoadingPane } from './loading-pane';
 import { useState } from 'react';
 import { ArrowUpRight, X } from 'lucide-react';
 import { AppSelector } from './app-selector';
@@ -90,7 +91,7 @@ export default function PortfolioRisk({ holdings, loading }: { holdings: Holding
         onClick={() => setPicked(symbols.filter(value => value !== symbol))}>{symbol}<X size={13} aria-hidden /></button>)}
     </div>
     {history?.failed && <Notice>Some price history could not be loaded.</Notice>}
-    {busy ? <p role="status">Loading daily closes…</p> : !symbols.length ? <p>Choose a stock or ETF to compare.</p> : <>
+    {busy ? <LoadingPane label="Loading daily closes…" /> : !symbols.length ? <p>Choose a stock or ETF to compare.</p> : <>
       {inputs.length > 1 && <>
         <div className="risk-legend"><span>−1 Moves opposite</span><i aria-hidden="true" /><span>+1 Moves together</span></div>
         <div className="table-scroll" role="region" aria-label="Daily return correlations" tabIndex={0}>

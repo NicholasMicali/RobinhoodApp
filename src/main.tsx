@@ -4,37 +4,50 @@ import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { Overview } from './overview';
 import { Workspace } from './workspace';
+import type { AccountTab } from './accounts';
+import { LoadingPane } from './loading-pane';
 import { assetFromPath } from './assets';
 import './styles.css';
 
 const pages = {
   '/': { title: 'Overview', View: Overview },
   '/holdings': { title: 'Holdings', View: lazy(() => import('./holdings')) },
-  '/watchlists': { title: 'Watchlists', View: lazy(() => import('./watchlists')) },
-  '/activity': { title: 'Activity', View: lazy(() => import('./activity')) },
-  '/performance': { title: 'Performance', View: lazy(() => import('./performance')) },
+
 };
 
+const Accounts = lazy(() => import('./accounts'));
 const Position = lazy(() => import('./asset-workspace'));
 const Reports = lazy(() => import('./reports'));
+const Market = lazy(() => import('./market'));
 const Analysis = lazy(() => import('./analysis'));
 const pathname = window.location.pathname.replace(/\/$/, '') || '/';
-const path = pathname === '/watchlists' || pathname === '/holdings' || pathname === '/activity' || pathname === '/performance' ? pathname : '/';
+const alias = pathname.slice(1);
+const accountRoute = pathname.startsWith('/accounts/') ? pathname.slice('/accounts/'.length) : alias;
+const accountTab: AccountTab | null = accountRoute === 'activity' || accountRoute === 'performance' || accountRoute === 'watchlists'
+  ? accountRoute : pathname === '/accounts' ? 'performance' : null;
+if (accountTab && !pathname.startsWith('/accounts/')) {
+  window.history.replaceState(null, '', '/accounts/' + accountTab + window.location.search + window.location.hash);
+}
+const path = pathname === '/holdings' ? pathname : '/';
 const { title, View } = pages[path];
 const asset = assetFromPath(pathname);
 const missingAsset = pathname.startsWith('/holdings/') && !asset;
 const isReports = pathname === '/reports' || pathname.startsWith('/reports/');
 const reportId = pathname === '/reports' ? undefined : pathname.slice('/reports/'.length);
-const isAnalysis = pathname === '/analysis' || pathname.startsWith('/analysis/');
+const legacyMarket = pathname === '/analysis/market' || pathname === '/analysis/macro'
+  || (pathname === '/analysis' && window.location.hash.startsWith('#market-'));
+const isMarket = pathname === '/market' || pathname === '/market/macro' || legacyMarket;
+const isMacro = pathname === '/market/macro' || pathname === '/analysis/macro';
+const isAnalysis = !isMarket && (pathname === '/analysis' || pathname.startsWith('/analysis/'));
 const analysisRoute = pathname === '/analysis' ? undefined : pathname.slice('/analysis/'.length);
-const heading = isAnalysis ? 'Analysis' : isReports ? 'Reports' : asset?.symbol ?? (missingAsset ? 'Position unavailable' : title);
+const heading = accountTab ? accountTab[0].toUpperCase() + accountTab.slice(1) : isMarket ? (isMacro ? 'Macro' : 'Market') : isAnalysis ? 'Analysis' : isReports ? 'Reports' : asset?.symbol ?? (missingAsset ? 'Position unavailable' : title);
 document.title = `${heading} · Investing`;
 
 createRoot(document.getElementById('root')!).render(
   <Theme theme={neutralTheme} mode="light">
-    <Workspace page={isAnalysis ? '/analysis' : isReports ? '/reports' : asset || missingAsset ? '/holdings' : path}>
-      <Suspense fallback={<p role="status">Loading {heading}…</p>}>
-        {isAnalysis ? <Analysis route={analysisRoute} /> : isReports ? <Reports id={reportId} /> : asset ? <Position asset={asset} />
+    <Workspace page={accountTab ? '/accounts' : isMarket ? '/market' : isAnalysis ? '/analysis' : isReports ? '/reports' : asset || missingAsset ? '/holdings' : path}>
+      <Suspense fallback={<LoadingPane label={`Loading ${heading}…`} kind="page" />}>
+        {accountTab ? <Accounts tab={accountTab} /> : isMarket ? <Market macro={isMacro} /> : isAnalysis ? <Analysis route={analysisRoute} /> : isReports ? <Reports id={reportId} /> : asset ? <Position asset={asset} />
           : missingAsset ? <><h1>Position unavailable</h1><p><a href="/holdings">Back to Holdings</a></p></>
           : <View />}
       </Suspense>
