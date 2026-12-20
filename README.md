@@ -36,13 +36,13 @@ Preview serves the built UI and the local API at [127.0.0.1:4173](http://127.0.0
 
 ## Reports
 
-Open the [Reports library](http://127.0.0.1:5173/reports) to browse saved reports by last edit. A new Codex session in the project can follow [AGENTS.md](AGENTS.md) to capture live data, research findings, and publish [Markdown, metrics, tables, and charts](REPORT_FORMAT.md). Run `npm run reports -- help` for the publishing commands.
+Open the [Reports library](http://127.0.0.1:5173/reports) to browse saved reports by last edit. A new Codex session in the project can follow [AGENTS.md](AGENTS.md) to capture live data, research findings, and publish [Markdown, metrics, tables, and charts](REPORT_FORMAT.md). Run `npm run reports -- help` for the publishing commands. Use **Generate briefing** on Overview to save a dated report with recent price moves, upcoming earnings, and thesis checkpoints. The briefing is assembled locally from a saved snapshot.
 
 ## Analysis
 
 Open [Analysis](http://127.0.0.1:5173/analysis) for Market Context. Edit, reorder, and save cards drawn from the daily Treasury yield curve and Robinhood index history. Publish a dated copy to Reports or copy a research prompt.
 
-[Portfolio Lab](http://127.0.0.1:5173/analysis/portfolio-lab) shows Account Overlap using live holdings and compares up to eight equities using daily-return correlation, annualized volatility, and max drawdown. [Market Replay](http://127.0.0.1:5173/analysis#market-replay) in Market Context compares up to four stock or ETF holdings with the S&P 500 over a date range within the past year. Nasdaq-100, VIX, and 10-year Treasury series share the same timeline. Price comparisons start at the first shared close and exclude dividends.
+[Portfolio Lab](http://127.0.0.1:5173/analysis/portfolio-lab) shows Account Overlap using live holdings and compares up to eight equities using daily-return correlation, annualized volatility, and max drawdown. Shock scenarios apply a hypothetical move to one holding or sector across all accounts and can save the assumptions, impact chart, and position snapshot to Reports. [Market Replay](http://127.0.0.1:5173/analysis#market-replay) in Market Context compares up to four stock or ETF holdings with the S&P 500 over a date range within the past year. Nasdaq-100, VIX, and 10-year Treasury series share the same timeline. Price comparisons start at the first shared close and exclude dividends.
 
 [Earnings](http://127.0.0.1:5173/analysis/earnings) shows the next 30 days of Robinhood earnings events for holdings and both Robinhood and local watchlists, with confirmed and estimated dates labeled.
 

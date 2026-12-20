@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
+import PortfolioShocks from './portfolio-shocks';
 import PortfolioRisk from './portfolio-risk';
 import { assetHref } from './assets';
 import { formatPercent, groupHoldings, type Holding, type HoldingsAccount } from './holding-data';
@@ -67,5 +68,6 @@ export default function PortfolioLab() {
         <ResearchLink holding={active} /></div>}
       <p className="asset-source">Weights exclude cash, shorts, and unpriced positions. A dash in an account column means the asset is absent from the available holdings.</p>
     </section>
+    <PortfolioShocks />
   </>;
 }

@@ -10,6 +10,8 @@ import { analysisApi, readBody } from './analysis-api.mjs';
 import { marketApi } from './market-api.mjs';
 import { assetApi } from './asset-api.mjs';
 
+import { generateBriefing } from './briefing.mjs';
+import { shockApi } from './shock-api.mjs';
 import { watchlistApi } from './watchlist-api.mjs';
 
 const execute = promisify(execFile);
@@ -129,6 +131,8 @@ export function portfolioApi() {
 
   const serveWatchlist = watchlistApi(sendJson, (...args) => read('./read_watchlists.py', ...args), readBody);
 
+  const serveShock = shockApi(sendJson, readBody, routes.get('/api/holdings'), symbols => read('./read_asset_research.py', '--sectors', ...symbols));
+
   const priceHistoryCache = new Map();
 
   function equityHistory(symbols, start, end) {
@@ -158,10 +162,33 @@ export function portfolioApi() {
     return earningsPending ?? earningsCache.result;
   }
 
+  let briefingPending = null;
+
+  async function serveBriefing(request, response) {
+    if (request.method !== 'POST' || request.headers['x-investing-analysis'] !== '1') {
+      return response.writeHead(405, { Allow: 'POST' }).end();
+    }
+    try {
+      briefingPending ??= generateBriefing({
+        readPortfolio: routes.get('/api/portfolio'),
+        readHoldings: routes.get('/api/holdings'),
+        equityHistory,
+        earningsCalendar,
+        readWatchlists: (...args) => read('./read_watchlists.py', ...args),
+      }).finally(() => { briefingPending = null; });
+      const report = await briefingPending;
+      return report ? sendJson(response, report, 201)
+        : sendJson(response, { error: 'Fresh holdings are required. Check the Robinhood connection and try again.' }, 502);
+    } catch {
+      return sendJson(response, { error: 'The briefing could not be saved. Try again.' }, 500);
+    }
+  }
+
   function attach(server) {
     server.middlewares.use(async (request, response, next) => {
       const [path, query] = (request.url ?? '').split('?', 2);
       const scoped = path === '/api/performance' || path === '/api/position';
+      const isBriefing = path === '/api/reports/briefing';
       const isReport = path === '/api/reports' || path.startsWith('/api/reports/');
       const isAnalysis = path === '/api/analyses' || path.startsWith('/api/analyses/');
       const isMarket = path.startsWith('/api/market/');
@@ -170,14 +197,16 @@ export function portfolioApi() {
       const isPriceChanges = path === '/api/portfolio-lab/price-changes';
       const isHistory = path === '/api/assets/daily-history';
       const isReplay = path === '/api/portfolio-lab/replay';
+      const isShock = path === '/api/portfolio-lab/shocks' || path === '/api/portfolio-lab/shocks/publish';
       const isWatchlist = path.startsWith('/api/watchlists/');
-      if (!isReplay && !isPriceChanges && !isWatchlist && !scoped && !isReport && !isAnalysis && !isMarket && !isAsset && !routes.has(path)) return next();
+      if (!isShock && !isReplay && !isPriceChanges && !isWatchlist && !scoped && !isReport && !isAnalysis && !isMarket && !isAsset && !routes.has(path)) return next();
       const host = request.headers.host ?? '';
       const origin = request.headers.origin;
       if (!/^127\.0\.0\.1(?::\d+)?$/.test(host) || (origin && origin !== 'http://' + host)) {
         response.writeHead(403).end();
         return;
       }
+      if (isBriefing) return serveBriefing(request, response);
       if (isReport) return serveReport(path, request, response);
       if (isAnalysis) return serveAnalysis(path, request, response);
       if (isEarnings) {
@@ -187,6 +216,7 @@ export function portfolioApi() {
         return sendJson(response, result, result.error ? 502 : 200);
       }
       if (isMarket) return serveMarket(path, request, response);
+      if (isShock) return serveShock(path, request, response);
       if (isWatchlist) return serveWatchlist(path, query, request, response);
       if (isAsset && !isHistory) return serveAsset(path, query, request, response);
       const params = new URLSearchParams(query);

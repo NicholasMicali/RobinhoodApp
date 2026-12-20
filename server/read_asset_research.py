@@ -174,6 +174,10 @@ if __name__ == "__main__":
             sectors = holding_sectors(client, symbols)
             changes = batch_price_changes(client, symbols)
             print(json.dumps({"changes": changes, "sectors": sectors}))
+        elif sys.argv[1] == "--sectors":
+            client = RobinhoodMCPClient(load_tokens()["access_token"])
+            client._ensure_fresh_token()
+            print(json.dumps({"sectors": holding_sectors(client, sys.argv[2:])}))
         elif sys.argv[1] == "--replay":
             client = RobinhoodMCPClient(load_tokens()["access_token"])
             client._ensure_fresh_token()

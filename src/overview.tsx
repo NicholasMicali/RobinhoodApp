@@ -121,21 +121,47 @@ type ReportSummary = { id: string; title: string; summary?: string; editedAt: st
 
 function LatestReport() {
   const [report, setReport] = useState<ReportSummary>();
+  const [generating, setGenerating] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     fetch('/api/reports', { signal: controller.signal, cache: 'no-store' }).then(async response => {
       if (!response.ok) return;
       const reports = await response.json() as ReportSummary[];
-      if (!controller.signal.aborted) setReport([...reports].sort((a, b) => b.editedAt.localeCompare(a.editedAt))[0]);
+      if (!controller.signal.aborted) setReport(current => current ?? [...reports].sort((a, b) => b.editedAt.localeCompare(a.editedAt))[0]);
     }).catch(() => {});
     return () => controller.abort();
   }, []);
 
+  async function generate() {
+    setGenerating(true);
+    setSaved(false);
+    setError('');
+    try {
+      const response = await fetch('/api/reports/briefing', { method: 'POST', headers: { 'X-Investing-Analysis': '1' } });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.id) throw Error(result?.error ?? 'The briefing could not be generated.');
+      setReport(result);
+      setSaved(true);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'The briefing could not be generated.');
+    } finally {
+      setGenerating(false);
+    }
+  }
+
   return <section className="report-card briefing-followup" aria-labelledby="briefing-followup">
     <div className="account-icon"><FileText size={18} aria-hidden /></div>
-    <div><h2 id="briefing-followup">Latest report</h2>
+    <div><h2 id="briefing-followup">Portfolio briefing</h2>
       {report && <p><strong>{report.title}</strong></p>}
-      {report?.summary && <p>{report.summary}</p>}</div>
+      {report?.summary && <p>{report.summary}</p>}
+      {!report && <p>Capture price moves, upcoming earnings, and thesis reviews in Reports.</p>}
+      {saved && <p role="status">Briefing saved to Reports.</p>}
+      {error && <p role="alert">{error}</p>}</div>
+    <div className="briefing-actions">
+      <Button label="Generate briefing" variant="primary" isLoading={generating} isDisabled={generating} onClick={() => void generate()} />
     <a href={report ? '/reports/' + report.id : '/reports'}>{report ? 'Open report' : 'Browse Reports'} <ArrowRight size={15} aria-hidden /></a>
+    </div>
   </section>;
 }
