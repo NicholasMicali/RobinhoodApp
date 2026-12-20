@@ -54,11 +54,38 @@ const block = z.discriminatedUnion('type', [
     }
   }),
   chart,
+  z.object({
+    type: z.literal('comparison-chart'),
+    title: short,
+    description: z.string().max(800).optional(),
+    variant: z.enum(['bar', 'line']),
+    format: dataFormat.default('number'),
+    series: z.array(short).min(2).max(6),
+    rows: z.array(z.object({
+      label: short,
+      values: z.array(z.number().nullable()).min(2).max(6),
+    })).min(1).max(250),
+  }).superRefine(({ series, rows }, context) => {
+    if (new Set(series).size !== series.length) context.addIssue({ code: 'custom', path: ['series'], message: 'Series names must be distinct.' });
+    if (rows.some(row => row.values.length !== series.length)) context.addIssue({ code: 'custom', path: ['rows'], message: 'Each row needs one value per series.' });
+    if (!rows.some(row => row.values.some(value => value !== null))) context.addIssue({ code: 'custom', path: ['rows'], message: 'Include at least one numeric value.' });
+  }),
+  z.object({
+    type: z.literal('findings'),
+    title: short,
+    items: z.array(z.object({
+      title: short,
+      detail: z.string().trim().min(1).max(1200),
+      value: short.optional(),
+      tone: z.enum(['neutral', 'positive', 'attention']).default('neutral'),
+      evidence: z.array(z.object({ label: short, block: z.number().int().min(1).max(30) })).max(4).default([]),
+    })).min(1).max(8),
+  }),
   projectionSchema,
   valuationSchema,
 ]);
 
-export const reportDraftSchema = z.object({
+const draft = z.object({
   title: short,
   summary: z.string().trim().max(500).default(''),
   tags: z.array(short).max(12).default([]),
@@ -69,10 +96,23 @@ export const reportDraftSchema = z.object({
   })).max(30).default([]),
   blocks: z.array(block).min(1).max(30),
 });
-export const reportSchema = reportDraftSchema.extend({
+function evidenceLinks(report, context) {
+  report.blocks.forEach((block, index) => {
+    if (block.type !== 'findings') return;
+    block.items.forEach((item, itemIndex) => item.evidence.forEach((link, linkIndex) => {
+      if (link.block > report.blocks.length || link.block === index + 1) context.addIssue({
+        code: 'custom', path: ['blocks', index, 'items', itemIndex, 'evidence', linkIndex, 'block'],
+        message: 'Evidence must reference a different block in this report.',
+      });
+    }));
+  });
+}
+
+export const reportDraftSchema = draft.superRefine(evidenceLinks);
+export const reportSchema = draft.extend({
   id: recordId,
   createdAt: z.iso.datetime(),
   editedAt: z.iso.datetime(),
   pinnedAt: z.iso.datetime().nullable().default(null),
   snapshots: z.array(z.object({ id: recordId, capturedAt: z.iso.datetime(), datasets: z.array(short) })),
-});
+}).superRefine(evidenceLinks);

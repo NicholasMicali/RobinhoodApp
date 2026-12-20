@@ -833,3 +833,15 @@ tbody tr:hover { background: var(--surface-hover); }
   .reports-library .panel-heading { flex-wrap: wrap; gap: 8px; }
   .report-detail-actions { flex-shrink: 1; }
 }
+
+.report-block { min-width: 0; scroll-margin-top: 18px; }
+.report-findings { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 12px; padding: 0; margin: 14px 0 0; }
+.report-findings li { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; padding: 12px; background: var(--surface-muted); }
+.report-findings li[data-tone="positive"] { border-left-color: #236541; }
+.report-findings li[data-tone="attention"] { border-left-color: #9e4034; }
+.report-findings h3 { margin: 0 0 4px; font-size: 15px; }
+.report-findings strong { font-size: 21px; }
+.report-findings p { font-size: 13px; margin: 6px 0; overflow-wrap: anywhere; }
+.report-findings nav { display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; }
+.report-findings a { color: var(--accent); }
+.report-block:target { outline: 2px solid var(--control-border); outline-offset: 3px; border-radius: var(--radius); }

@@ -11,9 +11,36 @@ npm ci
 npm run dev
 ```
 
-Open [the local Overview](http://127.0.0.1:5173/). The app uses the existing RobinhoodBot client and sign-in from `~/Documents/RobinhoodBot`, with Python at `.venv/bin/python` inside that project. Set `ROBINHOOD_BOT_DIR` or `ROBINHOOD_PYTHON` in your shell to override those locations. If Robinhood requests sign-in again, use the existing RobinhoodBot authentication script and then refresh the Overview.
+Open [the local Overview](http://127.0.0.1:5173/). Set up Robinhood for live account data and optionally add FRED for macroeconomic charts.
+
+### Connect Robinhood
+
+Live account data requires the separate **RobinhoodBot** Python project, which is not included in this repository. This dashboard authenticates with Robinhood Trading MCP through OAuth. There is no Robinhood API key to paste into this app. See [Robinhood’s external agent setup guide](https://robinhood.com/us/en/support/articles/onboarding-an-external-agent/) for the connection and onboarding requirements.
+
+1. Set up the companion project's Python environment at `~/Documents/RobinhoodBot/.venv`. If you keep it elsewhere, export `ROBINHOOD_BOT_DIR` and, if needed, `ROBINHOOD_PYTHON` in the shell that launches Investing. The interpreter defaults to `.venv/bin/python` inside the companion project.
+2. From the companion project directory, run its authentication script. Sign in and authorize the connection in the Robinhood browser flow. Follow any onboarding prompts Robinhood displays.
+
+   ```sh
+   cd ~/Documents/RobinhoodBot
+   .venv/bin/python scripts/robinhood_auth.py
+   ```
+
+3. Launch Investing and refresh Overview to confirm your accounts load. If the connection expires and the app asks you to sign in again, rerun the script and refresh.
 
 The server uses read-only Robinhood tools for account data, watchlists, and market research. OAuth credentials stay in the bot's existing cache, which its client may update during a normal token refresh. The local API returns only the display fields the app needs, with opaque account IDs.
+
+### Enable FRED macro data
+
+1. Sign in or create an account with the St. Louis Fed and [request your own FRED API key](https://fredaccount.stlouisfed.org/apikeys).
+2. Add the key to the git-ignored `.env.local` file beside this README.
+
+   ```dotenv
+   FRED_API_KEY=your_key_here
+   ```
+
+3. Restart the dev or preview server and open **Market → Macro**. The server uses the key to fetch FRED time series. The BLS release calendar, Treasury yields, and public TradingView widgets require no additional keys.
+
+## Portfolio views
 
 [Holdings](http://127.0.0.1:5173/holdings) covers open equity and linked crypto positions. All accounts groups matching symbols by asset class and adds their quantities and estimated market values. Estimates use Robinhood's last equity trade price or crypto mark. The Asset mix donut groups priced long positions into ETFs, other listed equities, crypto, and unclassified equities using Nasdaq Trader’s public listings. Switch between Table, Map, and Sectors under the same account filter. Map shows position size and equity price changes, and Sectors groups priced long positions using Robinhood’s ticker-level classifications. Select a ticker in any view for an account breakdown and links to Position and Research. Cash, options, and other asset classes are outside the holdings view.
 
@@ -36,7 +63,7 @@ Preview serves the built UI and the local API at [127.0.0.1:4173](http://127.0.0
 
 ## Reports
 
-Open the [Reports library](http://127.0.0.1:5173/reports) to browse and search saved reports. Open a report to delete it. Deleting a report preserves its saved data snapshots. A new Codex session in the project can follow [AGENTS.md](AGENTS.md) to capture live data, research findings, and publish [Markdown, metrics, tables, and charts](REPORT_FORMAT.md). Run `npm run reports -- help` for the publishing commands. Use **Generate briefing** on Overview to save a dated report with recent price moves, upcoming earnings, and thesis checkpoints. The briefing ranks estimated daily dollar impacts, charts the largest moves and allocation shifts, and compares aggregate quantities with the previous capture when coverage is complete. It is assembled locally from saved snapshots.
+Open the [Reports library](http://127.0.0.1:5173/reports) to browse and search saved reports. Open a report to delete it. Deleting a report preserves its saved data snapshots. A new Codex session in the project can follow [AGENTS.md](AGENTS.md) to capture live data, research findings, and publish [Markdown, metrics, tables, and charts](REPORT_FORMAT.md). Run `npm run reports -- help` for scoped captures, asset research bundles, snapshot comparisons, validation, and draft previews. Reports support multi-series charts, sortable tables, and findings linked to their evidence. Use **Generate briefing** on Overview to save a dated report with recent price moves, upcoming earnings, and thesis checkpoints. The briefing ranks estimated daily dollar impacts, charts the largest moves and allocation shifts, and compares aggregate quantities with the previous capture when coverage is complete. It is assembled locally from saved snapshots.
 
 ## Analysis
 
@@ -54,4 +81,4 @@ Saved reports, snapshots, scenarios, the market board, theses, and app watchlist
 
 ## Macro data
 
-[Macro](http://127.0.0.1:5173/market/macro) groups headline CPI and core PCE inflation, unemployment, nonfarm payroll changes and jobless claims, plus the 10-year real yield, high-yield credit spread and Chicago Fed Financial Conditions Index. Add your [FRED API key](https://fred.stlouisfed.org/docs/api/api_key.html) to the git-ignored `.env.local` file as `FRED_API_KEY=your_key`, then restart the dev or preview server. The server uses the key to fetch observations. The CPI and Employment Situation release calendar comes from the BLS and works without a key. Chart observation dates describe the data period. Calendar dates are scheduled release dates in Eastern time.
+[Macro](http://127.0.0.1:5173/market/macro) groups headline CPI and core PCE inflation, unemployment, nonfarm payroll changes and jobless claims, plus the 10-year real yield, high-yield credit spread and Chicago Fed Financial Conditions Index. The CPI and Employment Situation release calendar comes from the BLS. Chart observation dates describe the data period. Calendar dates are scheduled release dates in Eastern time.

@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { deleteReport, getReport, listReports } from './report-store.mjs';
+import { deleteReport, getReport, getReportPreview, listReports } from './report-store.mjs';
 import { pilotFunds } from '../shared/etf-pilot.mjs';
 import { recordId } from '../shared/report-schema.mjs';
 import { analysisApi, readBody } from './analysis-api.mjs';
@@ -117,6 +117,17 @@ export function portfolioApi({ fredApiKey } = {}) {
   }
 
   async function serveReport(path, request, response) {
+    if (path.startsWith('/api/reports/preview/')) {
+      if (request.method !== 'GET') return response.writeHead(405, { Allow: 'GET' }).end();
+      const id = recordId.safeParse(path.slice('/api/reports/preview/'.length));
+      if (!id.success) return response.writeHead(404).end();
+      try {
+        const preview = await getReportPreview(id.data);
+        return preview ? sendJson(response, preview) : response.writeHead(404).end();
+      } catch {
+        return response.writeHead(500, { 'Cache-Control': 'no-store' }).end();
+      }
+    }
     const id = path === '/api/reports' ? null : path.slice('/api/reports/'.length);
     if (id !== null && !recordId.safeParse(id).success) return response.writeHead(404).end();
     try {

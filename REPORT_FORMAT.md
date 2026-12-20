@@ -50,3 +50,46 @@ Publish a JSON document with a title and one or more blocks. The app renders blo
 A `projection` block renders an interactive comparison. Supply a `title`, numeric dollar inputs `startingBalance` and `monthlyContribution`, a whole `years` horizon (1–30), two to four annual percentage values in `rates` (for example `[-5, 0, 5, 8]`), and one to four `targets` with `label` and numeric dollar `amount`. The saved report stores the defaults. Reader edits recalculate the chart and milestone table within the current view.
 
 A `valuation` block renders the EPS × P/E sensitivity matrix. Supply a `title`, optional ticker as `symbol` (an empty string is allowed), `period` (`NTM`, `Next fiscal year`, or `Custom`), a positive `referencePrice` or null, three numeric `eps` values, three positive `multiples`, and an `inputNote` string describing the input source or period.
+
+
+## Comparison charts and evidence links
+
+A `comparison-chart` has two to six distinct named series. Use `line` for time series or `bar` for grouped comparisons. Each row’s `values` follow the series order. Use `null` for missing observations. `percent` expects percentage points in the same format as a regular chart, so `2.5` displays as 2.5%. The app provides tooltips and the underlying values table.
+
+A `findings` block shows concise text, an optional highlighted value, and evidence links. `block` is a one-based index into the report’s `blocks` array. Use `neutral`, `positive`, or `attention` for the item’s visual treatment. Here is a two-block draft using illustrative figures.
+
+```json
+{
+  "title": "Exposure comparison",
+  "blocks": [
+    {
+      "type": "findings",
+      "title": "What changed",
+      "items": [
+        {
+          "title": "Example exposure increased",
+          "value": "+2 pp",
+          "detail": "This asset’s share of priced long positions rose from 5% to 7%.",
+          "tone": "attention",
+          "evidence": [{ "label": "See the comparison", "block": 2 }]
+        }
+      ]
+    },
+    {
+      "type": "comparison-chart",
+      "title": "Share of priced long positions",
+      "variant": "bar",
+      "format": "percent",
+      "series": ["Before", "After"],
+      "rows": [
+        { "label": "Example asset", "values": [5, 7] },
+        { "label": "Other assets", "values": [95, 93] }
+      ]
+    }
+  ]
+}
+```
+
+Table headers are sortable. Use JSON numbers for values you want sorted numerically and put units in the column heading. Missing values sort last. Links inside Markdown can also target a block by its anchor, such as `#report-block-2`.
+
+`npm run --silent reports -- validate DRAFT.json` checks the complete draft and its referenced snapshots. `npm run --silent reports -- preview DRAFT.json` creates a private, 24-hour preview without adding it to the library. `npm run --silent reports -- save DRAFT.json` publishes it.

@@ -8,6 +8,8 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { z } from 'zod';
 import type { reportSchema } from '../shared/report-schema.mjs';
+import { ReportComparison } from './report-comparison';
+import { ReportEvidence, ReportFindings } from './report-evidence';
 import { ReportChart } from './report-chart';
 import { Projection } from './projection';
 import { Valuation } from './valuation';
@@ -48,7 +50,9 @@ function DateStamp({ value }: { value: string }) {
 }
 
 export default function Reports({ id }: { id?: string }) {
-  return id === undefined ? <ReportLibrary /> : <ReportDetail id={id} />;
+  if (id === undefined) return <ReportLibrary />;
+  const preview = id.startsWith('preview/');
+  return <ReportDetail id={preview ? id.slice('preview/'.length) : id} preview={preview} />;
 }
 
 function ReportLibrary() {
@@ -101,8 +105,8 @@ function ReportLibrary() {
   </>;
 }
 
-function ReportDetail({ id }: { id: string }) {
-  const { data: report, error, loading, refresh } = useReports<Report>(`/api/reports/${encodeURIComponent(id)}`);
+function ReportDetail({ id, preview }: { id: string; preview: boolean }) {
+  const { data: report, error, loading, refresh } = useReports<Report>(`/api/reports/${preview ? 'preview/' : ''}${encodeURIComponent(id)}`);
   const [confirm, setConfirm] = useState(false);
   const deleting = useRef(false);
   const [pending, setPending] = useState(false);
@@ -139,12 +143,13 @@ function ReportDetail({ id }: { id: string }) {
     {report && <>
       <header className="page-header report-header">
         <div><h1>{report.title}</h1>{report.summary && <p>{report.summary}</p>}</div>
-        <div className="report-detail-actions">
+        {!preview && <div className="report-detail-actions">
           <Button label="Reload report" icon={<RefreshCw size={15} />} isLoading={loading} isDisabled={pending} onClick={refresh} />
           <Button label="Delete report" icon={<Trash2 size={15} />} isDisabled={loading || pending}
             onClick={() => { setDeleteError(''); setConfirm(true); }} />
-        </div>
+        </div>}
       </header>
+      {preview && <Notice>Draft preview. Publish through the Reports CLI when it is ready.</Notice>}
       <AlertDialog isOpen={confirm} onOpenChange={open => { if (!deleting.current) setConfirm(open); }}
         title="Delete this report?" actionLabel="Delete report" onAction={() => void remove()} isActionLoading={pending}
         description={`“${report.title}” will be permanently removed from Reports. ${report.pinnedAt ? 'This report is pinned. ' : ''}Saved data snapshots are kept for reuse.`} />
@@ -153,34 +158,9 @@ function ReportDetail({ id }: { id: string }) {
         {report.snapshots.map(snapshot => <div key={snapshot.id}><strong>Data captured</strong> <DateStamp value={snapshot.capturedAt} /> <span>· {snapshot.datasets.join(', ')}</span></div>)}
       </aside>}
       <div className="report-blocks">
-        {report.blocks.map((block, index) => {
-          if (block.type === 'markdown') return <section className="report-markdown" key={index}>
-            <Markdown remarkPlugins={[remarkGfm]} skipHtml disallowedElements={['img']}
-              urlTransform={url => /^(https?:\/\/|\/(?!\/)|#)/i.test(url) && !url.includes('\\') ? url : ''}
-              components={{ a: ({ href, children }) => href ? <a href={href}
-                target={/^https?:/i.test(href) ? '_blank' : undefined}
-                rel={/^https?:/i.test(href) ? 'noreferrer noopener' : undefined}>{children}</a> : <>{children}</> }}>
-              {block.markdown}
-            </Markdown>
-          </section>;
-          if (block.type === 'metrics') return <div className="report-metrics" key={index}>
-            {block.items.map((item, itemIndex) => <div className="position-metric" key={itemIndex}>
-              <h2>{item.label}</h2><strong>{item.value}</strong>{item.detail && <small>{item.detail}</small>}
-            </div>)}
-          </div>;
-          if (block.type === 'valuation') return <Valuation block={block} key={index} />;
-          if (block.type === 'projection') return <Projection block={block} key={index} />;
-          if (block.type === 'chart') return <ReportChart block={block} key={index} />;
-          return <section className="report-card" key={index}>
-            <h2>{block.title}</h2>
-            <div className="report-table-scroll" tabIndex={0} role="region" aria-label={block.title}>
-              <table className="report-table">
-                <thead><tr>{block.columns.map((column, cell) => <th key={cell} scope="col">{column}</th>)}</tr></thead>
-                <tbody>{block.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell ?? '—'}</td>)}</tr>)}</tbody>
-              </table>
-            </div>
-          </section>;
-        })}
+        {report.blocks.map((block, index) => <div id={`report-block-${index + 1}`} key={index} className="report-block">
+          <ReportBlock block={block} />
+        </div>)}
       </div>
       {report.sources.length > 0 && <section className="report-card report-sources">
         <h2>Sources</h2>
@@ -191,4 +171,27 @@ function ReportDetail({ id }: { id: string }) {
       </section>}
     </>}
   </>;
+}
+
+function ReportBlock({ block }: { block: Report['blocks'][number] }) {
+  if (block.type === 'markdown') return <section className="report-markdown">
+    <Markdown remarkPlugins={[remarkGfm]} skipHtml disallowedElements={['img']}
+      urlTransform={url => /^(https?:\/\/|\/(?!\/)|#)/i.test(url) && !url.includes('\\') ? url : ''}
+      components={{ a: ({ href, children }) => href ? <a href={href}
+        target={/^https?:/i.test(href) ? '_blank' : undefined}
+        rel={/^https?:/i.test(href) ? 'noreferrer noopener' : undefined}>{children}</a> : <>{children}</> }}>
+      {block.markdown}
+    </Markdown>
+  </section>;
+  if (block.type === 'metrics') return <div className="report-metrics">
+    {block.items.map((item, itemIndex) => <div className="position-metric" key={itemIndex}>
+      <h2>{item.label}</h2><strong>{item.value}</strong>{item.detail && <small>{item.detail}</small>}
+    </div>)}
+  </div>;
+  if (block.type === 'valuation') return <Valuation block={block} />;
+  if (block.type === 'projection') return <Projection block={block} />;
+  if (block.type === 'chart') return <ReportChart block={block} />;
+  if (block.type === 'comparison-chart') return <ReportComparison block={block} />;
+  if (block.type === 'findings') return <ReportFindings block={block} />;
+  return <ReportEvidence block={block} />;
 }
