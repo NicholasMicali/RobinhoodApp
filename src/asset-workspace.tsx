@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { ArrowLeft, ArrowUpRight, RefreshCw } from 'lucide-react';
 import { assetHref, type Asset } from './assets';
+import { DailyPriceChart } from './daily-history';
 import Position from './position';
 import { formatMoney } from './portfolio';
 import { Notice } from './workspace';
@@ -103,6 +104,7 @@ function ResearchView({ asset, params }: { asset: Asset; params: string }) {
         <div className="position-metric"><h2>Next earnings</h2><strong>{next?.date ? dayLabel(next.date) : '—'}</strong>
           <small>{next ? next.verified ? 'Date verified by provider' : 'Estimated date' : 'No upcoming date supplied'}</small></div>
       </div>
+      <DailyPriceChart key={asset.symbol} symbol={asset.symbol} />
       <PriceChanges changes={data?.priceChanges} busy={busy} />
       <div className="asset-research-grid">
         <section className="report-card">

@@ -7,7 +7,7 @@ import { Notice } from './workspace';
 
 type Point = { date: string; value: number };
 type Series = Record<string, Point[]>;
-type Market = { series: Series; feeds: Record<string, { stale: boolean }> };
+type Market = { series: Partial<Series>; feeds: Record<string, { stale: boolean }> };
 type Trace = { key: string; label: string; points: Point[]; color: string };
 type Row = { date: string } & Record<string, string | number>;
 const colors = ['#3559bd', '#8258b7', '#237d85', '#ad622e'];
@@ -41,7 +41,9 @@ function useReplayData<T>(url: string, revision: number) {
   return result?.url === url && result.revision === revision ? result : undefined;
 }
 
-export default function MarketReplay({ holdings, revision }: { holdings: Holding[]; revision: number }) {
+export default function MarketReplay({ holdings, revision, market, marketPending }: {
+  holdings: Holding[]; revision: number; market: Market | null; marketPending: boolean;
+}) {
   const today = marketDay.format(new Date());
   const earliest = daysBefore(today, 365);
   const [start, setStart] = useState(() => daysBefore(today, 90));
@@ -56,15 +58,14 @@ export default function MarketReplay({ holdings, revision }: { holdings: Holding
   const params = new URLSearchParams({ start, end });
   [...symbols].sort().forEach(symbol => params.append('symbol', symbol));
   const replay = useReplayData<Series>(valid && symbols.length ? '/api/portfolio-lab/replay?' + params : '', revision);
-  const market = useReplayData<Market>('/api/market/data', revision);
   const clip = (points: Point[] = []) => valid ? points.filter(point => point.date >= start && point.date <= end) : [];
   const prices: Trace[] = symbols.map((symbol, index) => ({
     key: 'holding' + index, label: symbol, points: clip(replay?.data?.[symbol]), color: colors[index],
   }));
-  prices.push({ key: 'spx', label: 'S&P 500', points: clip(market?.data?.series.spx), color: '#475569' });
-  if (factors.includes('ndx')) prices.push({ key: 'ndx', label: 'Nasdaq-100', points: clip(market?.data?.series.ndx), color: '#a14473' });
+  prices.push({ key: 'spx', label: 'S&P 500', points: clip(market?.series.spx), color: '#475569' });
+  if (factors.includes('ndx')) prices.push({ key: 'ndx', label: 'Nasdaq-100', points: clip(market?.series.ndx), color: '#a14473' });
   const context = marketOptions.filter(option => option.key !== 'ndx' && factors.includes(option.key)).map(option => ({
-    ...option, points: clip(market?.data?.series[option.key]), color: option.key === 'vix' ? '#9251a3' : '#237d85',
+    ...option, points: clip(market?.series[option.key]), color: option.key === 'vix' ? '#9251a3' : '#237d85',
   }));
   const dates = [...new Set([...prices, ...context].flatMap(trace => trace.points.map(point => point.date)))].sort();
   const rows: Row[] = dates.map(date => ({ date }));
@@ -84,7 +85,7 @@ export default function MarketReplay({ holdings, revision }: { holdings: Holding
     for (const point of trace.points) byDate.get(point.date)![trace.key] = point.value;
   }
   const missing = prices.filter(trace => !comparisons.includes(trace)).map(trace => trace.label);
-  const busy = valid && (!market || (symbols.length > 0 && !replay));
+  const busy = valid && (marketPending || (symbols.length > 0 && !replay));
 
   return <section className="report-card lab-panel" aria-labelledby="lab-replay">
     <div className="lab-heading"><div><h2 id="lab-replay">Market Replay</h2>
@@ -114,8 +115,8 @@ export default function MarketReplay({ holdings, revision }: { holdings: Holding
     {!valid && <Notice>Choose an end date after the start date, within the past year.</Notice>}
     {busy && <p role="status">Loading daily market history…</p>}
     {valid && !busy && <>
-      {(replay?.failed || market?.failed) && <Notice>Some market history could not be loaded. Available series are shown.</Notice>}
-      {market?.data && Object.values(market.data.feeds).some(feed => feed.stale) && <p className="asset-source">A market feed may be cached or unavailable.</p>}
+      {(replay?.failed || !market) && <Notice>Some market history could not be loaded. Available series are shown.</Notice>}
+      {market && Object.values(market.feeds).some(feed => feed.stale) && <p className="asset-source">A market feed may be cached or unavailable.</p>}
       {comparisons.length > 0 ? <ReplayChart title="Closing price change" units="%" rows={rows} traces={comparisons} />
         : <p>There are too few shared closing dates for a price comparison.</p>}
       {missing.length > 0 && <p className="asset-source">Insufficient shared history for {missing.join(', ')}.</p>}

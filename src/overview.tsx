@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AssetLookup } from './asset-lookup';
 import { Button } from '@astryxdesign/core/Button';
 import {
-  ArrowDownRight, ArrowRight, Bitcoin, BriefcaseBusiness, Landmark, Wallet,
+  ArrowRight, Bitcoin, BriefcaseBusiness, FileText, Landmark, Wallet,
 } from 'lucide-react';
 import {
   type Account, accountLabel, aggregate, formatMoney, typeLabel, useAccountSnapshot,
@@ -34,7 +34,6 @@ export function Overview() {
     <>
       <AccountHeader title="Portfolio Overview" description="Balances across your Robinhood accounts."
         accounts={accounts} selected={selected?.id} onSelect={select} pending={pending} refresh={refresh} />
-      <AssetLookup />
       <Freshness pending={pending} loading={loading} warning={stale || Boolean(snapshot?.error)} updatedAt={lastUpdated} />
       {message && <Notice>{message}</Notice>}
       <section className="metrics overview-metrics" aria-label="Portfolio balances" aria-busy={loading}>
@@ -53,6 +52,24 @@ export function Overview() {
           <Metric label="Crypto value" icon={<Bitcoin size={19} />} value={formatMoney(balance?.crypto, balance?.currency)} loading={loading} />
         </div>
       </section>
+      <section className="accounts-panel" aria-labelledby="accounts-heading">
+        <div className="panel-heading">
+          <div>
+            <h2 id="accounts-heading">Accounts</h2>
+            <p>{accounts.length ? `${accounts.length} Robinhood ${accounts.length === 1 ? 'account' : 'accounts'}` : 'Robinhood brokerage'}</p>
+          </div>
+          {selected && <Button label="Show all accounts" variant="secondary" onClick={() => select(ALL_ACCOUNTS)} />}
+        </div>
+        {accounts.length ? (
+          <div className="briefing-accounts">
+            {accounts.map((account, index) => <AccountCard key={account.id} account={account} index={index}
+              active={selected?.id === account.id} onSelect={() => select(account.id)} />)}
+          </div>
+        ) : (
+          <p className="empty">{loading ? 'Loading your accounts…' : message ? 'Account data is unavailable.' : 'Robinhood returned no accounts.'}</p>
+        )}
+      </section>
+      <LatestReport />
       {selected && <section className="report-card overview-funding" aria-labelledby="funding-heading">
         <h2 id="funding-heading">Account funds</h2>
         <p>{scopeLabel}</p>
@@ -63,32 +80,7 @@ export function Overview() {
           ['Pending deposits', selected.balance?.pendingDeposits],
         ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{formatMoney(value, selected.balance?.currency)}</dd></div>)}</dl>
       </section>}
-      <section className="accounts-panel" aria-labelledby="accounts-heading">
-        <div className="panel-heading">
-          <div>
-            <h2 id="accounts-heading">Accounts</h2>
-            <p>{accounts.length ? `${accounts.length} Robinhood ${accounts.length === 1 ? 'account' : 'accounts'}` : 'Robinhood brokerage'}</p>
-          </div>
-          {selected && <Button label="Show all accounts" variant="secondary" onClick={() => select(ALL_ACCOUNTS)} />}
-        </div>
-        {accounts.length ? (
-          <div className="table-scroll">
-            <table className="overview-accounts-table">
-              <thead>
-                <tr><th scope="col">Account</th><th scope="col">Portfolio value</th><th scope="col">Cash</th><th scope="col">Equity value</th></tr>
-              </thead>
-              <tbody>
-                {accounts.map((account, index) => (
-                  <AccountRow key={account.id} account={account} index={index}
-                    active={selected?.id === account.id} onSelect={() => select(account.id)} />
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="empty">{loading ? 'Loading your accounts…' : message ? 'Account data is unavailable.' : 'Robinhood returned no accounts.'}</p>
-        )}
-      </section>
+      <AssetLookup />
     </>
   );
 }
@@ -107,28 +99,43 @@ function Metric({ label, value, loading, icon }: {
   );
 }
 
-function AccountRow({ account, index, active, onSelect }: {
+function AccountCard({ account, index, active, onSelect }: {
   account: Account; index: number; active: boolean; onSelect: () => void;
 }) {
   const title = accountLabel(account, index);
   const type = typeLabel(account.type);
   const { balance } = account;
-  return (
-    <tr className={active ? 'active-row' : undefined}>
-      <th scope="row">
-        <button className="account-link" type="button" aria-pressed={active} onClick={onSelect}>
-          <span className="account-icon"><Landmark size={17} /></span>
-          <span className="account-text">
-            <span className="account-name">{title}</span>
-            {type && type !== title && <small>{type}</small>}
-            {account.stale && <small className="value-stale">{balance ? 'Previous balance' : 'Unavailable'}</small>}
-          </span>
-          {active ? <ArrowDownRight size={15} className="row-arrow" /> : <ArrowRight size={15} className="row-arrow" />}
-        </button>
-      </th>
-      <td className="primary-number">{formatMoney(balance?.total, balance?.currency)}</td>
-      <td>{formatMoney(balance?.cash, balance?.currency)}</td>
-      <td>{formatMoney(balance?.equity, balance?.currency)}</td>
-    </tr>
-  );
+  return <button type="button" className="briefing-account" aria-pressed={active} onClick={onSelect}>
+    <span className="briefing-account-heading">
+      <span className="account-icon"><Landmark size={16} aria-hidden /></span>
+      <span><strong>{title}</strong>{type && type !== title && <small>{type}</small>}</span>
+    </span>
+    <strong className="briefing-account-value">{formatMoney(balance?.total, balance?.currency)}</strong>
+    <small>Cash {formatMoney(balance?.cash, balance?.currency)}</small>
+    <small>Equities {formatMoney(balance?.equity, balance?.currency)}</small>
+    {account.stale && <small className="value-stale">{balance ? 'Previous balance' : 'Unavailable'}</small>}
+  </button>;
+}
+
+type ReportSummary = { id: string; title: string; summary?: string; editedAt: string };
+
+function LatestReport() {
+  const [report, setReport] = useState<ReportSummary>();
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/reports', { signal: controller.signal, cache: 'no-store' }).then(async response => {
+      if (!response.ok) return;
+      const reports = await response.json() as ReportSummary[];
+      if (!controller.signal.aborted) setReport([...reports].sort((a, b) => b.editedAt.localeCompare(a.editedAt))[0]);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  return <section className="report-card briefing-followup" aria-labelledby="briefing-followup">
+    <div className="account-icon"><FileText size={18} aria-hidden /></div>
+    <div><h2 id="briefing-followup">Latest report</h2>
+      {report && <p><strong>{report.title}</strong></p>}
+      {report?.summary && <p>{report.summary}</p>}</div>
+    <a href={report ? '/reports/' + report.id : '/reports'}>{report ? 'Open report' : 'Browse Reports'} <ArrowRight size={15} aria-hidden /></a>
+  </section>;
 }

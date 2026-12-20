@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { ArrowUpRight, ListChecks, Plus, RefreshCw } from 'lucide-react';
+import { PriceSparkline, useDailyHistory } from './daily-history';
 import { AppSelector } from './app-selector';
 import { assetHref } from './assets';
 import { Notice } from './workspace';
@@ -36,7 +37,7 @@ function useWatchlistData<T>(path: string | null, revision = 0): Load<T> {
 export default function Watchlists() {
   const [source, setSource] = useState<'robinhood' | 'local'>('robinhood');
   return <>
-    <header className="page-header"><div><h1>Watchlists</h1><p>Follow assets and open their research workspace.</p></div></header>
+    <header className="page-header"><div><h1>Watchlists</h1><p>Follow assets and open their research workspace.</p></div><a className="position-back" href="/analysis/earnings?source=watched">Upcoming earnings <ArrowUpRight size={14} aria-hidden /></a></header>
     <div className="analysis-tabs asset-tabs" aria-label="Watchlist source">
       <button type="button" aria-pressed={source === 'robinhood'} onClick={() => setSource('robinhood')}>Robinhood</button>
       <button type="button" aria-pressed={source === 'local'} onClick={() => setSource('local')}>My lists</button>
@@ -74,17 +75,22 @@ function RobinhoodLists() {
   </section>;
 }
 
+function researchSymbol(item: RemoteItem) {
+  return item.symbol && ticker.test(item.symbol) && ['instrument', 'equity', 'stock'].includes(item.kind ?? '') ? item.symbol : null;
+}
+
 function Tickers({ items }: { items: RemoteItem[] }) {
+  const history = useDailyHistory(items.flatMap(item => researchSymbol(item) ?? []));
   if (!items.length) return <p>This list is empty.</p>;
-  return <ul className="asset-links watchlist-items">{items.map((item, index) => {
-    const research = item.symbol && ticker.test(item.symbol) && ['instrument', 'equity', 'stock'].includes(item.kind ?? '');
+  return <><p className="asset-source">30-day closing trend · Stocks and ETFs</p><ul className="asset-links watchlist-items">{items.map((item, index) => {
+    const research = researchSymbol(item);
     return <li key={`${item.kind}:${item.id}:${index}`}>
       {research ? <a href={assetHref({ kind: 'equity', symbol: item.symbol! }) + '?view=research'}>
         {item.symbol} <ArrowUpRight size={14} aria-hidden />
       </a> : <strong>{item.symbol || 'Symbol unavailable'}</strong>}
-      <span>{research ? 'Stock / ETF' : item.kind?.replaceAll('_', ' ') || 'Asset'}</span>
+      <span>{research ? <PriceSparkline points={history?.data[research]} loading={!history} /> : item.kind?.replaceAll('_', ' ') || 'Asset'}</span>
     </li>;
-  })}</ul>;
+  })}</ul></>;
 }
 
 function LocalLists() {

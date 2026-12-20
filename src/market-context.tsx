@@ -4,7 +4,10 @@ import { ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, Clipboard, Plus, Refres
 import { Line, LineChart, ResponsiveContainer, Tooltip, YAxis } from 'recharts';
 import type { z } from 'zod';
 import { formatMarketChange, formatMarketValue, marketSources, metricCatalog, recentPoints, type marketBoardSchema } from '../shared/market-schema.mjs';
-import { Notice } from './workspace';
+import MarketReplay from './market-replay';
+import { groupHoldings, type HoldingsAccount } from './holding-data';
+import { accountLabel, useAccountSnapshot } from './portfolio';
+import { ALL_ACCOUNTS, Notice } from './workspace';
 import { AppSelector } from './app-selector';
 
 type Config = z.infer<typeof marketBoardSchema>;
@@ -24,6 +27,12 @@ async function marketRequest<T>(path: string, options?: RequestInit): Promise<T>
 }
 
 export default function MarketContext() {
+  const holdings = useAccountSnapshot<HoldingsAccount>('/api/holdings');
+  const [replayScope, setReplayScope] = useState(ALL_ACCOUNTS);
+  const [replayRevision, setReplayRevision] = useState(0);
+  const accounts = holdings.snapshot?.accounts ?? [];
+  const replayAccount = accounts.find(account => account.id === replayScope);
+  const replayHoldings = groupHoldings(replayAccount ? [replayAccount] : accounts).holdings;
   const [saved, setSaved] = useState<Board | null>(null);
   const [board, setBoard] = useState<Config | null>(null);
   const [data, setData] = useState<Capture | null>(null);
@@ -63,7 +72,11 @@ export default function MarketContext() {
     setFeedback('');
     setError('');
     try {
-      if (kind === 'refresh') setData(await marketRequest<Capture>('data', { method: 'POST', headers }));
+      if (kind === 'refresh') {
+        holdings.refresh();
+        setReplayRevision(value => value + 1);
+        setData(await marketRequest<Capture>('data', { method: 'POST', headers }));
+      }
       else if (kind === 'save') {
         const value = await marketRequest<Board>('board', {
           method: 'PUT', headers, body: JSON.stringify({ board, editedAt: saved?.editedAt ?? null }),
@@ -116,6 +129,7 @@ export default function MarketContext() {
       <div><h1>Market Context</h1><p>A board for rates, volatility, and indexes you follow.</p></div>
       <Button label="Refresh data" icon={<RefreshCw size={16} />} isLoading={pending === 'refresh'} isDisabled={Boolean(pending && pending !== 'refresh')} onClick={() => void action('refresh')} />
     </header>
+    <div className="holdings-view-links"><a href="#market-replay">Market Replay</a></div>
     {boardError && <Notice>{boardError}</Notice>}
     {error && <Notice>{error}</Notice>}
     {stale && <Notice>Some sources are unavailable. Cards with a previous reading show their saved observation date.</Notice>}
@@ -159,6 +173,16 @@ export default function MarketContext() {
           remove={selected.length > 1 ? () => setBoard({ ...board, metrics: selected.filter(metric => metric !== id) }) : undefined} />)}
       </div>
     </>}
+    <div className="market-replay-section" id="market-replay">
+      <AppSelector label="Replay account" value={replayAccount?.id ?? ALL_ACCOUNTS} onChange={setReplayScope}
+        width={220} options={[{ label: 'All accounts', value: ALL_ACCOUNTS }, ...accounts.map((account, index) => ({
+          label: accountLabel(account, index), value: account.id,
+        }))]} />
+      {(holdings.networkError || holdings.snapshot?.error || accounts.some(account => account.stale || account.positions === null))
+        && <Notice>Some holdings are unavailable or may show previous values.</Notice>}
+      <MarketReplay key={replayAccount?.id ?? ALL_ACCOUNTS} holdings={replayHoldings} revision={replayRevision}
+        market={data} marketPending={(!data && pending === 'refresh') || (holdings.pending && !holdings.snapshot)} />
+    </div>
   </>;
 }
 

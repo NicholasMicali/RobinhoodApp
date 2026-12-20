@@ -129,6 +129,35 @@ export function portfolioApi() {
 
   const serveWatchlist = watchlistApi(sendJson, (...args) => read('./read_watchlists.py', ...args), readBody);
 
+  const priceHistoryCache = new Map();
+
+  function equityHistory(symbols, start, end) {
+    const sorted = [...symbols].sort();
+    const key = JSON.stringify([start, end, sorted]);
+    const existing = priceHistoryCache.get(key);
+    if (existing && existing.expires > Date.now()) return existing.result;
+    const result = read('./read_asset_research.py', '--replay', start, end, ...sorted);
+    const entry = { expires: Infinity, result };
+    priceHistoryCache.set(key, entry);
+    if (priceHistoryCache.size > 64) priceHistoryCache.delete(priceHistoryCache.keys().next().value);
+    void result.then(data => {
+      entry.expires = Date.now() + (data.error ? 15_000 : 15 * 60_000);
+    });
+    return result;
+  }
+
+  let earningsCache = null;
+  let earningsPending = null;
+  async function earningsCalendar(force) {
+    if (!earningsPending && (force || !earningsCache || Date.now() >= earningsCache.expires)) {
+      earningsPending = read('./read_earnings_calendar.py').then(result => {
+        earningsCache = { result, expires: Date.now() + (result.error ? 15_000 : 15 * 60_000) };
+        return result;
+      }).finally(() => { earningsPending = null; });
+    }
+    return earningsPending ?? earningsCache.result;
+  }
+
   function attach(server) {
     server.middlewares.use(async (request, response, next) => {
       const [path, query] = (request.url ?? '').split('?', 2);
@@ -136,8 +165,10 @@ export function portfolioApi() {
       const isReport = path === '/api/reports' || path.startsWith('/api/reports/');
       const isAnalysis = path === '/api/analyses' || path.startsWith('/api/analyses/');
       const isMarket = path.startsWith('/api/market/');
+      const isEarnings = path === '/api/market/earnings';
       const isAsset = path.startsWith('/api/assets/');
       const isPriceChanges = path === '/api/portfolio-lab/price-changes';
+      const isHistory = path === '/api/assets/daily-history';
       const isReplay = path === '/api/portfolio-lab/replay';
       const isWatchlist = path.startsWith('/api/watchlists/');
       if (!isReplay && !isPriceChanges && !isWatchlist && !scoped && !isReport && !isAnalysis && !isMarket && !isAsset && !routes.has(path)) return next();
@@ -149,11 +180,17 @@ export function portfolioApi() {
       }
       if (isReport) return serveReport(path, request, response);
       if (isAnalysis) return serveAnalysis(path, request, response);
+      if (isEarnings) {
+        const refresh = request.method === 'POST' && request.headers['x-investing-refresh'] === '1';
+        if (request.method !== 'GET' && !refresh) return response.writeHead(405, { Allow: 'GET, POST' }).end();
+        const result = await earningsCalendar(refresh);
+        return sendJson(response, result, result.error ? 502 : 200);
+      }
       if (isMarket) return serveMarket(path, request, response);
       if (isWatchlist) return serveWatchlist(path, query, request, response);
-      if (isAsset) return serveAsset(path, query, request, response);
+      if (isAsset && !isHistory) return serveAsset(path, query, request, response);
       const params = new URLSearchParams(query);
-      if (isPriceChanges || isReplay) {
+      if (isPriceChanges || isReplay || isHistory) {
         if (request.method !== 'GET') return response.writeHead(405, { Allow: 'GET' }).end();
         const symbols = [...new Set(params.getAll('symbol'))];
         if (!symbols.length || symbols.length > (isReplay ? 4 : 75) || symbols.some(symbol => !/^[A-Z0-9][A-Z0-9./_$^-]{0,31}$/.test(symbol))) {
@@ -161,10 +198,14 @@ export function portfolioApi() {
         }
         const start = params.get('start') ?? '';
         const end = params.get('end') ?? '';
-        if (isReplay && (!validDay(start) || !validDay(end) || start >= end || Date.parse(end) - Date.parse(start) > 366 * 86400000)) {
+        if ((isReplay || isHistory) && (!validDay(start) || !validDay(end) || start >= end || Date.parse(end) - Date.parse(start) > 366 * 86400000)) {
           return sendJson(response, { error: 'Choose a date range of up to one year.' }, 400);
         }
-        const result = await read('./read_asset_research.py', ...(isReplay ? ['--replay', start, end] : ['--changes']), ...symbols);
+        if (isHistory && symbols.length > 8 && Date.parse(end) - Date.parse(start) > 31 * 86400000) {
+          return sendJson(response, { error: 'For ranges over 31 days, request up to eight symbols.' }, 400);
+        }
+        const result = isReplay || isHistory ? await equityHistory(symbols, start, end)
+          : await read('./read_asset_research.py', '--changes', ...symbols);
         return sendJson(response, result, result.error ? 502 : 200);
       }
       const getSnapshot = path === '/api/position' ? positionResource(params.get('kind'), params.get('symbol'))
