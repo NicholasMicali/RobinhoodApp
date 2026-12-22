@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
@@ -43,14 +43,49 @@ const analysisRoute = pathname === '/analysis' ? undefined : pathname.slice('/an
 const heading = accountTab ? accountTab[0].toUpperCase() + accountTab.slice(1) : isMarket ? (isMacro ? 'Macro' : 'Market') : isAnalysis ? 'Analysis' : isReports ? 'Reports' : asset?.symbol ?? (missingAsset ? 'Position unavailable' : title);
 document.title = `${heading} · Investing`;
 
-createRoot(document.getElementById('root')!).render(
-  <Theme theme={neutralTheme} mode="light">
-    <Workspace page={accountTab ? '/accounts' : isMarket ? '/market' : isAnalysis ? '/analysis' : isReports ? '/reports' : asset || missingAsset ? '/holdings' : path}>
-      <Suspense fallback={<LoadingPane label={`Loading ${heading}…`} kind="page" />}>
-        {accountTab ? <Accounts tab={accountTab} /> : isMarket ? <Market macro={isMacro} /> : isAnalysis ? <Analysis route={analysisRoute} /> : isReports ? <Reports id={reportId} /> : asset ? <Position asset={asset} />
-          : missingAsset ? <><h1>Position unavailable</h1><p><a href="/holdings">Back to Holdings</a></p></>
-          : <View />}
-      </Suspense>
-    </Workspace>
-  </Theme>,
-);
+function applyAppearance(appearance: string) {
+  document.documentElement.dataset.appearance = appearance;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',
+    getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim());
+}
+
+function initialAppearance() {
+  try {
+    const saved = localStorage.getItem('portfolio-appearance');
+    if (saved === 'slate' || saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // Appearance still works when browser storage is blocked.
+  }
+  return 'slate';
+}
+
+const initial = initialAppearance();
+applyAppearance(initial);
+
+function App() {
+  const [appearance, setAppearance] = useState(initial);
+
+  function changeAppearance(value: string) {
+    applyAppearance(value);
+    setAppearance(value);
+    try {
+      localStorage.setItem('portfolio-appearance', value);
+    } catch {
+      // Keep the selection for the current page.
+    }
+  }
+
+  return (
+    <Theme theme={neutralTheme} mode={appearance === 'dark' ? 'dark' : 'light'}>
+      <Workspace appearance={appearance} onAppearanceChange={changeAppearance} page={accountTab ? '/accounts' : isMarket ? '/market' : isAnalysis ? '/analysis' : isReports ? '/reports' : asset || missingAsset ? '/holdings' : path}>
+        <Suspense fallback={<LoadingPane label={`Loading ${heading}…`} kind="page" />}>
+          {accountTab ? <Accounts tab={accountTab} /> : isMarket ? <Market macro={isMacro} /> : isAnalysis ? <Analysis route={analysisRoute} /> : isReports ? <Reports id={reportId} /> : asset ? <Position asset={asset} />
+            : missingAsset ? <><h1>Position unavailable</h1><p><a href="/holdings">Back to Holdings</a></p></>
+            : <View />}
+        </Suspense>
+      </Workspace>
+    </Theme>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<App />);

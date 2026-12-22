@@ -10,7 +10,6 @@ const settings = {
   blockColor: 'change',
   grouping: 'sector',
   locale: 'en',
-  colorTheme: 'light',
   exchanges: [],
   hasTopBar: false,
   isDataSetEnabled: false,

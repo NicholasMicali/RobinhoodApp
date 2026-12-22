@@ -10,7 +10,7 @@ type Series = Record<string, Point[]>;
 type Market = { series: Partial<Series>; feeds: Record<string, { stale: boolean }> };
 type Trace = { key: string; label: string; points: Point[]; color: string };
 type Row = { date: string } & Record<string, string | number>;
-const colors = ['#3559bd', '#8258b7', '#237d85', '#ad622e'];
+const colors = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)'];
 const marketDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York', dateStyle: 'short' });
 const dayLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const signed = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2, signDisplay: 'exceptZero' });
@@ -62,10 +62,10 @@ export default function MarketReplay({ holdings, revision, market, marketPending
   const prices: Trace[] = symbols.map((symbol, index) => ({
     key: 'holding' + index, label: symbol, points: clip(replay?.data?.[symbol]), color: colors[index],
   }));
-  prices.push({ key: 'spx', label: 'S&P 500', points: clip(market?.series.spx), color: '#475569' });
-  if (factors.includes('ndx')) prices.push({ key: 'ndx', label: 'Nasdaq-100', points: clip(market?.series.ndx), color: '#a14473' });
+  prices.push({ key: 'spx', label: 'S&P 500', points: clip(market?.series.spx), color: 'var(--muted)' });
+  if (factors.includes('ndx')) prices.push({ key: 'ndx', label: 'Nasdaq-100', points: clip(market?.series.ndx), color: 'var(--chart-5)' });
   const context = marketOptions.filter(option => option.key !== 'ndx' && factors.includes(option.key)).map(option => ({
-    ...option, points: clip(market?.series[option.key]), color: option.key === 'vix' ? '#9251a3' : '#237d85',
+    ...option, points: clip(market?.series[option.key]), color: option.key === 'vix' ? 'var(--chart-8)' : 'var(--chart-3)',
   }));
   const dates = [...new Set([...prices, ...context].flatMap(trace => trace.points.map(point => point.date)))].sort();
   const rows: Row[] = dates.map(date => ({ date }));

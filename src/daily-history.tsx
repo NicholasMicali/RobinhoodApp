@@ -45,7 +45,7 @@ export function useDailyHistory(symbols: string[], days = 30) {
 export function PriceSparkline({ points, loading }: { points?: Point[]; loading: boolean }) {
   if (!points || points.length < 2) return <span className="price-history-empty" aria-label={loading ? 'Loading trend' : 'Trend unavailable'}>—</span>;
   const change = points.at(-1)!.value / points[0].value - 1;
-  const color = change < 0 ? '#9e4034' : change > 0 ? '#236541' : 'var(--muted)';
+  const color = change < 0 ? 'var(--negative)' : change > 0 ? 'var(--positive)' : 'var(--muted)';
   const label = priceChange.format(change);
   return <span className="price-sparkline" title={`${label} · ${points[0].date} to ${points.at(-1)!.date}`}>
     <span aria-hidden="true"><LineChart width={70} height={24} data={points} accessibilityLayer={false}>

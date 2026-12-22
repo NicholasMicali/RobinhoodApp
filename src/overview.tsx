@@ -1,9 +1,13 @@
 import { LoadingPane } from './loading-pane';
 import { useEffect, useState } from 'react';
+import { assetHref } from './assets';
+import { groupHoldings, type HoldingsAccount } from './holding-data';
+import { changeTone, signedPercent } from './holding-changes';
+import { PortfolioRibbon } from './portfolio-ribbon';
 import { AssetLookup } from './asset-lookup';
 import { Button } from '@astryxdesign/core/Button';
 import {
-  ArrowRight, Bitcoin, BriefcaseBusiness, FileText, Landmark, Wallet,
+  ArrowRight, FileText, Landmark,
 } from 'lucide-react';
 import {
   type Account, accountLabel, aggregate, formatMoney, typeLabel, useAccountSnapshot,
@@ -13,6 +17,7 @@ import { AccountHeader, ALL_ACCOUNTS, connectionErrors, Freshness, Notice } from
 
 export function Overview() {
   const { snapshot, pending, networkError, refresh } = useAccountSnapshot<Account>('/api/portfolio');
+  const holdings = useAccountSnapshot<HoldingsAccount>('/api/holdings');
   const [selection, select] = useState(ALL_ACCOUNTS);
   const accounts = snapshot?.accounts ?? [];
   const selected = accounts.find(account => account.id === selection);
@@ -27,31 +32,35 @@ export function Overview() {
     : stale ? 'Some account values could not be refreshed. Available balances are shown below.'
     : null;
   const loading = pending && !snapshot && !networkError;
+  const scopedHoldings = (holdings.snapshot?.accounts ?? []).filter(account => !selected || account.id === selected.id);
+  const currentHoldings = holdings.networkError ? [] : scopedHoldings.filter(account => !account.stale);
+  const mix = groupHoldings(currentHoldings).holdings;
   const scopeLabel = selected ? accountLabel(selected, accounts.indexOf(selected))
     : accounts.length ? `Across ${accounts.length} Robinhood ${accounts.length === 1 ? 'account' : 'accounts'}`
     : 'Robinhood brokerage accounts';
 
   return (
-    <>
+    <div className="overview-edition">
       <AccountHeader title="Portfolio Overview" description="Balances across your Robinhood accounts."
-        accounts={accounts} selected={selected?.id} onSelect={select} pending={pending} refresh={refresh} />
+        accounts={accounts} selected={selected?.id} onSelect={select} pending={pending || holdings.pending} refresh={() => { refresh(); holdings.refresh(); }} />
       <Freshness pending={pending} loading={loading} warning={stale || Boolean(snapshot?.error)} updatedAt={lastUpdated} />
       {message && <Notice>{message}</Notice>}
-      <section className="metrics overview-metrics" aria-label="Portfolio balances" aria-busy={loading}>
-        <div className="hero">
-          <div className="hero-decoration" aria-hidden="true"><i /><i /><i /></div>
-          <div className="hero-inner">
-            <div className="hero-icon"><Wallet size={22} /></div>
-            <h2>Total portfolio value</h2>
-            <div className={`hero-value ${loading ? 'loading-value' : ''}`}>{formatMoney(balance?.total, balance?.currency)}</div>
-            <p>{scopeLabel}</p>
-          </div>
+      <section className="edition-balance" aria-label="Portfolio balances" aria-busy={loading}>
+        <div className="edition-balance-header">
+          <div><h2>Total portfolio value</h2>
+            <div className={`edition-total ${loading ? 'loading-value' : ''}`}>{formatMoney(balance?.total, balance?.currency)}</div>
+            <p>{scopeLabel}</p></div>
+          <dl>{([
+            ['Cash', balance?.cash], ['Equities', balance?.equity], ['Crypto', balance?.crypto],
+          ] as const).map(([label, value]) => <div key={label}>
+            <dt>{label}</dt><dd>{formatMoney(value, balance?.currency)}</dd>
+          </div>)}</dl>
         </div>
-        <div className="supporting-metrics">
-          <Metric label="Cash" icon={<Landmark size={20} />} value={formatMoney(balance?.cash, balance?.currency)} loading={loading} />
-          <Metric label="Equity value" icon={<BriefcaseBusiness size={19} />} value={formatMoney(balance?.equity, balance?.currency)} loading={loading} />
-          <Metric label="Crypto value" icon={<Bitcoin size={19} />} value={formatMoney(balance?.crypto, balance?.currency)} loading={loading} />
-        </div>
+        <PortfolioRibbon key={selected?.id ?? ALL_ACCOUNTS} holdings={mix}
+          cash={!stale && balance?.currency === 'USD' && balance.cash !== null ? Number(balance.cash) : null}
+          loading={loading || (holdings.pending && !holdings.snapshot)}
+          partial={stale || holdings.networkError || currentHoldings.length < visibleAccounts.length ||
+            currentHoldings.some(account => account.positions === null) || mix.some(row => row.marketValue === null)} />
       </section>
       <section className="accounts-panel" aria-labelledby="accounts-heading">
         <div className="panel-heading">
@@ -70,6 +79,9 @@ export function Overview() {
           loading ? <LoadingPane label="Loading your accounts…" rows={3} /> : <p className="empty">{message ? 'Account data is unavailable.' : 'Robinhood returned no accounts.'}</p>
         )}
       </section>
+      <AssetLookup />
+      <TopMovers accounts={holdings.snapshot?.accounts ?? []} accountId={selected?.id}
+        loading={holdings.pending && !holdings.snapshot} unavailable={holdings.networkError || Boolean(holdings.snapshot?.error)} />
       <LatestReport />
       {selected && <section className="report-card overview-funding" aria-labelledby="funding-heading">
         <h2 id="funding-heading">Account funds</h2>
@@ -81,23 +93,39 @@ export function Overview() {
           ['Pending deposits', selected.balance?.pendingDeposits],
         ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{formatMoney(value, selected.balance?.currency)}</dd></div>)}</dl>
       </section>}
-      <AssetLookup />
-    </>
+    </div>
   );
 }
 
-function Metric({ label, value, loading, icon }: {
-  label: string; value: string; loading: boolean; icon: React.ReactNode;
+function TopMovers({ accounts, accountId, loading, unavailable }: {
+  accounts: HoldingsAccount[]; accountId?: string; loading: boolean; unavailable: boolean;
 }) {
-  return (
-    <div className="metric">
-      <div className="metric-icon">{icon}</div>
-      <div>
-        <h2>{label}</h2>
-        <p className={loading ? 'loading-value' : undefined}>{value}</p>
-      </div>
+  const scoped = accountId ? accounts.filter(account => account.id === accountId) : accounts;
+  const partial = scoped.some(account => account.stale || account.positions === null);
+  const movers = groupHoldings(scoped).holdings
+    .flatMap(holding => holding.dayChange === null ? [] : [{ ...holding, change: holding.dayChange }])
+    .sort((a, b) => Math.abs(b.change) - Math.abs(a.change) || a.symbol.localeCompare(b.symbol))
+    .slice(0, 7);
+  const scale = Math.abs(movers[0]?.change ?? 0) || 1;
+
+  return <section className="accounts-panel overview-movers" aria-labelledby="movers-heading" aria-busy={loading}>
+    <div className="panel-heading">
+      <div><h2 id="movers-heading">Today’s biggest movers</h2>
+        <p>Held stocks and ETFs · latest trade vs. previous close</p></div>
+      <a href="/holdings">Holdings <ArrowRight size={14} aria-hidden /></a>
     </div>
-  );
+    {loading ? <LoadingPane label="Loading today’s movers…" rows={2} />
+      : unavailable ? <p className="empty">Latest price changes are unavailable.</p>
+      : movers.length ? <ul className="movers-list">
+        {movers.map(mover => <li key={mover.id}><a href={assetHref(mover)}>
+          <strong>{mover.symbol}</strong>
+          <span className={changeTone(mover.change)}>{signedPercent(mover.change)}</span>
+          <span className="mover-track" aria-hidden="true"><i data-loss={mover.change < 0}
+            style={{ width: (Math.abs(mover.change) / scale * 50) + '%' }} /></span>
+        </a></li>)}
+      </ul> : <p className="empty">No price changes available for these holdings.</p>}
+    {!unavailable && partial && <p className="movers-note">Some accounts couldn’t be refreshed.</p>}
+  </section>;
 }
 
 function AccountCard({ account, index, active, onSelect }: {
@@ -153,9 +181,10 @@ function LatestReport() {
   }
 
   return <section className="report-card briefing-followup" aria-labelledby="briefing-followup">
-    <div className="account-icon"><FileText size={18} aria-hidden /></div>
+    <div className="edition-report-icon"><FileText size={24} aria-hidden /></div>
     <div><h2 id="briefing-followup">Portfolio briefing</h2>
-      {report && <p><strong>{report.title}</strong></p>}
+      {report && <><time dateTime={report.editedAt}>{new Date(report.editedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</time>
+        <h3>{report.title}</h3></>}
       {report?.summary && <p>{report.summary}</p>}
       {!report && <p>Capture price moves, upcoming earnings, and thesis reviews in Reports.</p>}
       {saved && <p role="status">Briefing saved to Reports.</p>}

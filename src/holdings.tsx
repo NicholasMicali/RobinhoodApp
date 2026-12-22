@@ -2,6 +2,8 @@ import { LoadingPane } from './loading-pane';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Bitcoin, Building2, ChevronRight, LayoutGrid, List, ChartBar, X, ArrowUpRight } from 'lucide-react';
 import { PriceSparkline, useDailyHistory } from './daily-history';
+import { AppSelector } from './app-selector';
+import { changeTone, holdingChange, priceChangePeriods, signedPercent, usePriceChanges } from './holding-changes';
 import { Allocation } from './allocation';
 import HoldingsVisuals from './holdings-visuals';
 import { assetHref } from './assets';
@@ -15,12 +17,15 @@ const columns = [
   { key: 'quantity', label: 'Quantity' },
   { key: 'marketValue', label: 'Market value' },
   { key: 'weight', label: '% of priced longs' },
+  { key: 'change', label: 'Price change' },
 ] as const;
 
 type SortColumn = typeof columns[number]['key'];
 type Sort = { key: SortColumn; direction: 'ascending' | 'descending' };
 
-function compare(a: Holding, b: Holding, sort: Sort) {
+type PositionRow = Holding & { change: number | null };
+
+function compare(a: PositionRow, b: PositionRow, sort: Sort) {
   const first = a[sort.key];
   const second = b[sort.key];
   if (first === null || second === null) {
@@ -35,6 +40,7 @@ export default function Holdings() {
   const { snapshot, pending, networkError, refresh } = useAccountSnapshot<HoldingsAccount>('/api/holdings');
   const [view, setView] = useState<'table' | 'map' | 'sectors'>(() =>
     window.location.hash === '#lab-map' ? 'map' : window.location.hash === '#lab-sectors' ? 'sectors' : 'table');
+  const [period, setPeriod] = useState('1M');
   const [inspected, inspect] = useState('');
   const [revision, setRevision] = useState(0);
   const [selection, select] = useState(ALL_ACCOUNTS);
@@ -45,7 +51,11 @@ export default function Holdings() {
   const { holdings, pricedLongValue } = groupHoldings(visible);
   const history = useDailyHistory(view === 'table' ? holdings.filter(row => row.kind === 'equity').map(row => row.symbol) : []);
   const detail = holdings.find(row => row.id === inspected);
-  const rows = [...holdings].sort((a, b) => compare(a, b, sort));
+  const { requested, result: changes } = usePriceChanges(view === 'table' && period !== '1D' ? holdings : [], revision);
+  const rows = holdings.map(holding => ({
+    ...holding,
+    change: networkError && period === '1D' ? null : holdingChange(holding, period, changes?.data.changes),
+  })).sort((a, b) => compare(a, b, sort));
   const accountDataAvailable = visible.length > 0 && visible.every(account => account.positions !== null);
   const missingQuotes = holdings.some(holding => holding.marketValue === null);
   const stale = networkError || visible.some(account => account.stale);
@@ -92,7 +102,11 @@ export default function Holdings() {
           <div>
             <h2 id="positions-heading">Positions</h2>
             <p>{selected ? scope : 'Grouped by asset and symbol'}</p>
+            <p>{period === '1D' ? 'Latest equity trade vs. previous close' : 'Split-adjusted equity closes'}
+              {requested && !changes ? ' · Loading changes…' : changes?.failed ? ' · Some prices unavailable' : ''}</p>
           </div>
+          <AppSelector label="Price change period" value={period} onChange={setPeriod} width={150}
+            options={priceChangePeriods.map(value => ({ value, label: value + ' change' }))} />
         </div>
         {rows.length > 0 ? (
           <div className="table-scroll" tabIndex={0} role="region" aria-label="Sortable holdings table">
@@ -105,7 +119,7 @@ export default function Holdings() {
                     return (
                       <th key={key} scope="col" aria-sort={active ? sort.direction : undefined}>
                         <button type="button" className="sort-button" onClick={() => sortBy(key)}>
-                          {label}<Icon size={13} aria-hidden="true" />
+                          {key === 'change' ? period + ' change' : label}<Icon size={13} aria-hidden="true" />
                         </button>
                       </th>
                     );
@@ -130,6 +144,10 @@ export default function Holdings() {
                       <td>{formatQuantity(row.quantity)}</td>
                       <td className="primary-number">{formatMoney(row.marketValue)}</td>
                       <td>{accountDataAvailable && row.weight !== null ? formatPercent(row.weight) : '—'}</td>
+                      <td className={changeTone(row.change)}
+                        title={period !== '1D' && row.change !== null ? changes?.data.changes?.[row.symbol]?.through : undefined}>
+                        {row.change === null ? '—' : signedPercent(row.change)}
+                      </td>
                       <td><PriceSparkline points={row.kind === 'equity' ? history?.data[row.symbol] : undefined}
                         loading={row.kind === 'equity' && !history} /></td>
                     </tr>
@@ -143,7 +161,7 @@ export default function Holdings() {
         )}
       </section>
       : <HoldingsVisuals holdings={holdings} pricedLongValue={pricedLongValue} scope={scope} revision={revision}
-          loading={loading} view={view} selected={inspected} onSelect={inspect} />}</div>
+          loading={loading} view={view} period={period} setPeriod={setPeriod} selected={inspected} onSelect={inspect} />}</div>
         {detail && <HoldingDetail holding={detail} accounts={accounts} onClose={() => inspect('')} />}
       </div>
     </>

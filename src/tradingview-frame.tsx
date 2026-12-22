@@ -1,3 +1,5 @@
+import { useTheme } from '@astryxdesign/core/theme';
+
 const embeds = {
   heatmap: {
     script: 'embed-widget-stock-heatmap.js', url: 'https://www.tradingview.com/heatmap/stock/', label: 'Stock Heatmap',
@@ -10,11 +12,12 @@ const embeds = {
 export function TradingViewFrame({ kind, title, settings }: {
   kind: keyof typeof embeds; title: string; settings: Record<string, unknown>;
 }) {
+  const { mode } = useTheme();
   const { script, url, label } = embeds[kind];
   // Prevent widget settings from being interpreted as markup in the isolated frame.
-  const config = JSON.stringify(settings).replaceAll('<', '\\u003c');
+  const config = JSON.stringify({ ...settings, colorTheme: mode }).replaceAll('<', '\\u003c');
   const widget = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;height:100%;font:13px system-ui}.tradingview-widget-container{height:100%}.tradingview-widget-container__widget{height:calc(100% - 28px)}.tradingview-widget-copyright{padding:5px 8px}</style></head>
+<style>:root{color-scheme:${mode}}html,body{margin:0;height:100%;font:13px system-ui}.tradingview-widget-container{height:100%}.tradingview-widget-container__widget{height:calc(100% - 28px)}.tradingview-widget-copyright{padding:5px 8px}.tradingview-widget-copyright a{color:LinkText}</style></head>
 <body><div class="tradingview-widget-container">
 <div class="tradingview-widget-container__widget"></div>
 <div class="tradingview-widget-copyright"><a href="${url}" target="_blank" rel="noopener nofollow">${label}</a> by TradingView</div>

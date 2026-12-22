@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Button } from '@astryxdesign/core/Button';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { AppSelector } from './app-selector';
 import { BriefcaseBusiness, ChartNoAxesCombined, Globe2, FileText, CircleAlert, Clock3, Landmark, Layers3, LayoutGrid, RefreshCw, ShieldCheck } from 'lucide-react';
 import { accountLabel, typeLabel, type AccountIdentity, updatedLabel } from './portfolio';
@@ -20,14 +21,16 @@ const navigation = [
   { href: '/reports', label: 'Reports', Icon: FileText },
 ];
 
-export function Workspace({ page, children }: { page: string; children: ReactNode }) {
+export function Workspace({ page, appearance, onAppearanceChange, children }: {
+  page: string; appearance: string; onAppearanceChange: (value: string) => void; children: ReactNode;
+}) {
   return (
     <div className="workspace">
       <a className="skip-link" href="#main-content">Skip to main content</a>
       <aside className="sidebar">
-        <a className="brand" href="/" aria-label="Investing home">
+        <a className="brand" href="/" aria-label="Portfolio home">
           <span className="brand-mark"><Layers3 size={20} strokeWidth={2} /></span>
-          Investing
+          Portfolio
         </a>
         <nav className="navigation" aria-label="Workspace">
           {navigation.map(({ href, label, Icon }) => (
@@ -35,6 +38,12 @@ export function Workspace({ page, children }: { page: string; children: ReactNod
           ))}
         </nav>
         <div className="sidebar-footer">
+          <SegmentedControl className="sidebar-appearance" label="Appearance" size="sm"
+            value={appearance} onChange={onAppearanceChange}>
+            <SegmentedControlItem value="slate" label="Slate" />
+            <SegmentedControlItem value="light" label="Light" />
+            <SegmentedControlItem value="dark" label="Dark" />
+          </SegmentedControl>
           <div className="connection">
             <span className="connection-icon"><ShieldCheck size={18} /></span>
             <div><strong>Robinhood</strong><small>Read-only connection</small></div>

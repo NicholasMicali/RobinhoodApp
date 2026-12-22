@@ -5,6 +5,7 @@ export type Position = {
   symbol: string;
   quantity: string;
   marketValue: string | null;
+  dayChange?: number | null;
 };
 
 export type HoldingsAccount = AccountIdentity & { positions: Position[] | null };
@@ -15,6 +16,7 @@ export type Holding = {
   symbol: string;
   quantity: number;
   marketValue: number | null;
+  dayChange: number | null;
   accountCount: number;
   weight: number | null;
 };
@@ -26,9 +28,12 @@ export function groupHoldings(accounts: HoldingsAccount[]) {
       const id = `${position.kind}:${position.symbol}`;
       const row = grouped.get(id) ?? {
         id, kind: position.kind, symbol: position.symbol, quantity: 0,
-        marketValue: 0, accountCount: 0, accounts: new Set<string>(),
+        marketValue: 0, dayChange: null, accountCount: 0, accounts: new Set<string>(),
       };
       row.accounts.add(account.id);
+      if (!account.stale && typeof position.dayChange === 'number' && Number.isFinite(position.dayChange)) {
+        row.dayChange = position.dayChange;
+      }
       row.quantity += Number(position.quantity);
       if (row.marketValue === null || position.marketValue === null) row.marketValue = null;
       else row.marketValue += Number(position.marketValue);

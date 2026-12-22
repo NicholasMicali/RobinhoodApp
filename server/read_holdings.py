@@ -31,7 +31,7 @@ def position(kind, symbol, item):
     return {"kind": kind, "symbol": symbol.strip().upper(), "quantity": quantity}
 
 
-def quote_prices(client, rows):
+def holding_quotes(client, rows):
     prices = {}
     for kind in ("equity", "crypto"):
         symbols = sorted({row["symbol"] for row in rows if row["kind"] == kind})
@@ -45,18 +45,26 @@ def quote_prices(client, rows):
                     if kind == "equity":
                         quote = result.get("quote") or {}
                         value = quote.get("last_trade_price")
+                        previous = amount(quote.get("adjusted_previous_close") or quote.get("previous_close"))
                     else:
                         symbol = symbol.removesuffix("-USD") if symbol.endswith("-USD") else symbol.removesuffix("USD")
                         value = result.get("mark_price")
+                        previous = None
                     price = amount(value)
                     if symbol in batch and price is not None and Decimal(price) > 0:
-                        prices[kind, symbol] = Decimal(price)
+                        current = Decimal(price)
+                        change = current / Decimal(previous) - 1 if previous and Decimal(previous) > 0 else None
+                        prices[kind, symbol] = (current, change)
             except RobinhoodMCPAuthError:
                 raise
             except Exception:
                 # Positions remain usable when a batch of quotes is unavailable.
                 continue
     return prices
+
+
+def quote_prices(client, rows):
+    return {key: price for key, (price, _) in holding_quotes(client, rows).items()}
 
 
 def read_holdings(client, accounts, key):
@@ -71,13 +79,14 @@ def read_holdings(client, accounts, key):
             pass
         output.append(row)
 
-    prices = quote_prices(client, [position for account in output for position in account["positions"] or []])
+    quotes = holding_quotes(client, [position for account in output for position in account["positions"] or []])
     timestamp = now()
     for account in output:
         if account["positions"] is None:
             continue
         for position in account["positions"]:
-            price = prices.get((position["kind"], position["symbol"]))
+            price, change = quotes.get((position["kind"], position["symbol"]), (None, None))
+            position["dayChange"] = float(change) if change is not None else None
             value = Decimal(position["quantity"]) * price if price is not None else None
             position["marketValue"] = amount(value)
         account["updatedAt"] = timestamp

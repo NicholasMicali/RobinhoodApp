@@ -137,7 +137,7 @@ export default function MarketContext() {
       <section className="report-card tradingview-panel" id="market-news" aria-labelledby="market-news-heading">
         <div className="lab-heading"><div><h2 id="market-news-heading">Market news</h2><p>Top stories across markets from TradingView.</p></div></div>
         <TradingViewFrame kind="news" title="Market headlines by TradingView" settings={{
-          feedMode: 'all_symbols', displayMode: 'regular', colorTheme: 'light', locale: 'en', width: '100%', height: '100%',
+          feedMode: 'all_symbols', displayMode: 'regular', locale: 'en', width: '100%', height: '100%',
         }} />
         <a className="asset-source" href="https://www.tradingview.com/news/" target="_blank" rel="noreferrer">
           More market news <ArrowUpRight size={13} aria-hidden /></a>
